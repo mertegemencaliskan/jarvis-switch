@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 (2026-12-02)
+- While the assistant is paused, the panel, `--status` and `--doctor` now say the model is offloaded on purpose (with the pause mode and reason) instead of reporting the model server as unreachable. `--doctor` shows it as a note, not a failure.
+- Mobile companion: a hanging `ipconfig getifaddr` (for example while Wi-Fi changes networks) no longer crashes the server; it waits and retries.
+- `mobile/install.sh` takes an optional fifth argument, the assistant root folder, to turn on the Learning & Hygiene card.
+
 ## 0.5.1 (2026-11-22)
 - Added the native **Learning & Hygiene** section directly to the macOS menu-bar panel (and `--status` / `--status --json`), matching the iOS/mobile companion: shows 24h clean-run rate, friction/failure counts, offline RSI benchmark pass rate, tracked projects, and latest auto-cleanup quarantine receipt.
 - Auto-detects `logs/run_metrics.jsonl` inside the configured `openclawConfig` directory (with an optional `metricsDir` override in `~/.config/jarvis-switch/config.json`) and stays hidden automatically on standard OpenClaw setups.

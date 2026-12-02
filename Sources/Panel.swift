@@ -168,9 +168,10 @@ struct PanelView: View {
         let m = store.snap.model
         Card {
             if !m.reachable {
-                InfoRow(icon: m.modelID == nil ? "questionmark.circle" : "cloud",
-                        title: m.modelID.map(shortModelName) ?? "No local model found")
-                Text(m.modelID == nil ? "Looking for the model server of your default OpenClaw model."
+                InfoRow(icon: store.snap.offload.active ? "pause.circle" : (m.modelID == nil ? "questionmark.circle" : "cloud"),
+                        title: m.modelID.map(shortModelName) ?? (store.snap.offload.active ? "Model" : "No local model found"))
+                Text(store.snap.offload.active ? pausedModelText(store.snap.offload) + ". It loads again when the pause ends."
+                     : m.modelID == nil ? "Looking for the model server of your default OpenClaw model."
                      : (store.snap.active?.fromSession == true ? "Not loaded right now; it loads when the next request arrives."
                                                                : "Model server: \(m.runtime)"))
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

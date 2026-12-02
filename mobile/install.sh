@@ -3,14 +3,15 @@
 set -euo pipefail
 umask 077
 
-if [[ $# -lt 2 || $# -gt 4 ]]; then
-  echo "Usage: bash mobile/install.sh CRON_DB SESSION_DB [INTERFACE [PORT]]" >&2
+if [[ $# -lt 2 || $# -gt 5 ]]; then
+  echo "Usage: bash mobile/install.sh CRON_DB SESSION_DB [INTERFACE [PORT [METRICS_DIR]]]" >&2
   exit 2
 fi
 cron_db="$1"
 session_db="$2"
 interface="${3:-en0}"
 port="${4:-8768}"
+metrics_dir="${5:-}"   # optional assistant root with logs/run_metrics.jsonl (enables the Learning card)
 if [[ ! -r "$cron_db" || ! -r "$session_db" ]]; then
   echo "OpenClaw scheduler and session databases must be readable." >&2
   exit 2
@@ -33,13 +34,13 @@ bash "$repo_dir/scripts/build.sh" "$staging"
 /usr/bin/install -m 600 "$staging"/icons/*.png "$install_dir/web/icons/"
 /usr/bin/ditto "$staging/JarvisSwitch.app" "$install_dir/JarvisSwitch.app"
 
-/usr/bin/python3 - "$install_dir" "$plist" "$label" "$cron_db" "$session_db" "$interface" "$port" "$hostname" <<'PY'
+/usr/bin/python3 - "$install_dir" "$plist" "$label" "$cron_db" "$session_db" "$interface" "$port" "$hostname" "$metrics_dir" <<'PY'
 import pathlib
 import plistlib
 import secrets
 import sys
 
-root, plist, label, cron_db, session_db, interface, port, hostname = sys.argv[1:]
+root, plist, label, cron_db, session_db, interface, port, hostname, metrics_dir = sys.argv[1:]
 root = pathlib.Path(root)
 try:
     with (root / "viewer_key").open("x") as key:
@@ -59,6 +60,8 @@ job = {
     "ThrottleInterval": 10,
     "StandardErrorPath": str(root / "service.log"),
 }
+if metrics_dir:
+    job["ProgramArguments"] += ["--metrics-dir", metrics_dir]
 plist = pathlib.Path(plist)
 temporary = plist.with_suffix(".tmp")
 temporary.write_bytes(plistlib.dumps(job))

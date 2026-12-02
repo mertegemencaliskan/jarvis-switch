@@ -184,6 +184,8 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         } else if let tps = m.decodeTokensPerSecond {
             out.append(String(format: "  Speed: %.0f tok/s typical", tps) + (m.ttftSeconds.map { String(format: " · %.1f s to first token", $0) } ?? ""))
         }
+    } else if s.offload.active {
+        out.append("  \(m.modelID.map { "\($0) · " } ?? "")\(pausedModelText(s.offload))")
     } else {
         out.append("  \(m.modelID.map { "\($0) · " } ?? "")\(m.runtime)")
     }

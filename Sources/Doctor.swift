@@ -68,6 +68,7 @@ func runDoctor(_ r: Resolved) -> [Check] {
 
     // Model server
     let m = probeModel(baseURL: r.providerBaseURL, configuredModel: r.primaryModel)
+    let pause = readOffloadState(r.pauseMarker)
     if m.reachable {
         var d = "\(m.modelID ?? "model") on \(m.runtime)"
         if let b = m.weightsBits { d += ", \(Int(b))-bit weights" }
@@ -77,6 +78,9 @@ func runDoctor(_ r: Resolved) -> [Check] {
         out.append(Check(name: "model", status: .warn,
                          detail: r.primaryModel.map { "\($0) has no local baseUrl (cloud model?)" } ?? "No default model found in openclaw.json",
                          hint: "For a local model, set \"modelBaseURL\" (e.g. http://127.0.0.1:8000/v1)"))
+    } else if pause.active {
+        out.append(Check(name: "model", status: .warn, detail: pausedModelText(pause),
+                         hint: "Expected while paused. If the pause should be over, run the restore command"))
     } else {
         out.append(Check(name: "model", status: .fail, detail: "Model server \(m.runtime)",
                          hint: "Start the model server, or set \"modelBaseURL\""))

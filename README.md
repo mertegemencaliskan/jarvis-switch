@@ -190,7 +190,7 @@ Want to check your assistant from your phone on the same Wi-Fi (or over Tailscal
 bash mobile/install.sh /path/to/openclaw.sqlite /path/to/openclaw-agent.sqlite
 ```
 
-It installs a LaunchAgent bound to your LAN interface with a generated bearer key (and optional Tailnet listener), shares the menu bar's live model sample without extra polling, and supports an optional `--metrics-dir` flag to show a **Learning & Hygiene** card (24h clean-run rate, benchmark score, and cleanup receipts).
+It installs a LaunchAgent bound to your LAN interface with a generated bearer key (and optional Tailnet listener), shares the menu bar's live model sample without extra polling, and can show a **Learning & Hygiene** card (24h clean-run rate, benchmark score, and cleanup receipts): pass your assistant's root folder (the one holding `logs/run_metrics.jsonl`) as the fifth argument, after the interface and port: `bash mobile/install.sh CRON_DB SESSION_DB en0 8768 /path/to/assistant`.
 
 ## Troubleshooting
 

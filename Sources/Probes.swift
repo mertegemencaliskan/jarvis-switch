@@ -332,6 +332,13 @@ func readOffloadState(_ path: String?) -> OffloadState {
     return OffloadState(active: true, mode: j(o, "mode") as? String, purpose: j(o, "purpose") as? String)
 }
 
+/// While the assistant is paused its model server is down on purpose: say that instead of "not reachable".
+func pausedModelText(_ o: OffloadState) -> String {
+    var t = "Offloaded while paused" + (o.mode.map { " (\($0))" } ?? "")
+    if let p = o.purpose, !p.isEmpty { t += ": " + p }
+    return t
+}
+
 // MARK: - Update check (GitHub releases, at most daily)
 
 func latestReleaseTag(repo: String) -> String? {

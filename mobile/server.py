@@ -282,12 +282,16 @@ class Server(ThreadingHTTPServer):
 
 
 def lan_address(interface):
-    result = subprocess.run(
-        ["/usr/sbin/ipconfig", "getifaddr", interface], capture_output=True, text=True, timeout=3,
-    )
-    address = result.stdout.strip()
-    if result.returncode == 0 and any(ipaddress.ip_address(address) in network for network in LAN_NETWORKS):
-        return address
+    # ipconfig can hang while Wi-Fi changes networks; treat that as "no address yet" instead of crashing.
+    try:
+        result = subprocess.run(
+            ["/usr/sbin/ipconfig", "getifaddr", interface], capture_output=True, text=True, timeout=3,
+        )
+        address = result.stdout.strip()
+        if result.returncode == 0 and any(ipaddress.ip_address(address) in network for network in LAN_NETWORKS):
+            return address
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        pass
     return None
 
 
