@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 (2026-12-02)
+- Mixed-precision MLX models (for example OptiQ quants, which store some layers at 8-bit and the rest at 4-bit) are shown as mixed: the panel, `--status` and `--doctor` say e.g. "mixed 4/8-bit · 32% of weights at 8-bit, ≈5.3 bits per weight", counted from the safetensors headers. The quality estimate uses that average instead of the 4-bit default.
+- `--doctor` names the weight format the same way as the panel (4/8-bit mixed, BF16, GGUF formats).
+
 ## 0.5.2 (2026-12-02)
 - While the assistant is paused, the panel, `--status` and `--doctor` now say the model is offloaded on purpose (with the pause mode and reason) instead of reporting the model server as unreachable. `--doctor` shows it as a note, not a failure.
 - Mobile companion: a hanging `ipconfig getifaddr` (for example while Wi-Fi changes networks) no longer crashes the server; it waits and retries.

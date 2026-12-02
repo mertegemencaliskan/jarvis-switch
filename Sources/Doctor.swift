@@ -71,7 +71,7 @@ func runDoctor(_ r: Resolved) -> [Check] {
     let pause = readOffloadState(r.pauseMarker)
     if m.reachable {
         var d = "\(m.modelID ?? "model") on \(m.runtime)"
-        if let b = m.weightsBits { d += ", \(Int(b))-bit weights" }
+        if let badge = m.weightBadge { d += ", \(badge) weights" }
         if let k = m.kvBits { d += ", \(Int(k))-bit KV cache" }
         out.append(Check(name: "model", status: .ok, detail: d))
     } else if r.providerBaseURL == nil {

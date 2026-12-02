@@ -128,6 +128,7 @@ struct LiveRequest: Codable {
 private struct StaticModelFacts {
     var weightsLabel: String?
     var weightsBits: Double?
+    var weightFormat: String?
     var weightsOnDisk: Double?
     var speculative: Bool?
     var servedNames: [String] = []
@@ -253,6 +254,7 @@ private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String
     if m.weightFormat == nil {
         m.weightsLabel = facts.weightsLabel
         m.weightsBits = facts.weightsBits ?? m.modelID.flatMap { Quality.bits(fromLabel: $0) }
+        m.weightFormat = facts.weightFormat
     }
     m.weightsOnDisk = facts.weightsOnDisk
     m.speculative = facts.speculative
@@ -285,21 +287,32 @@ private func loadSplashFacts(pid: Int, root: String, modelID: String?) -> Static
     }
     f.weightsLabel = tmp.weightsLabel
     f.weightsBits = tmp.weightsBits
+    f.weightFormat = tmp.weightFormat
     f.weightsOnDisk = tmp.weightsOnDisk
     return f
 }
 
 /// Reads {"quantization": {"bits": 4, "group_size": 64, "mode": "affine"}} and sums the safetensors size.
+/// Mixed-precision quants (OptiQ and the like) add per-layer {"bits": 8, ...} entries: then the label says so and
+/// the bits become the weight-weighted average, counted from the safetensors headers.
 func fillWeightsFromDir(_ m: inout ModelStatus, _ dir: String) {
     let fm = FileManager.default
     let cfg = parseJSON(fm.contents(atPath: dir + "/config.json"))
     let q = (j(cfg, "quantization") ?? j(cfg, "quantization_config")) as? [String: Any]
-    if let bits = num(q?["bits"]) {
+    if let q = q, let bits = num(q["bits"]) {
         m.weightsBits = bits
         var label = "\(Int(bits))-bit"
-        if let mode = q?["mode"] as? String { label += " \(mode)" }
-        if let g = num(q?["group_size"]) { label += ", group size \(Int(g))" }
-        m.weightsLabel = label
+        var details = ""
+        if let mode = q["mode"] as? String { details += " \(mode)" }
+        if let g = num(q["group_size"]) { details += ", group size \(Int(g))" }
+        m.weightsLabel = label + details
+        if let mixed = mixedQuantization(dir: dir, quant: q, defaultBits: Int(bits)) {
+            label = "\(mixed.low)/\(mixed.high)-bit"
+            m.weightsBits = mixed.averageBits
+            m.weightFormat = label + " mixed"
+            m.weightsLabel = "mixed " + label + details
+                + String(format: " · %.0f%% of weights at %d-bit, ≈%.1f bits per weight", mixed.highShare * 100, mixed.high, mixed.averageBits)
+        }
     } else if q == nil, cfg != nil {
         m.weightsLabel = (j(cfg, "torch_dtype") as? String) ?? "unquantized"
         m.weightsBits = 16
@@ -316,6 +329,60 @@ func fillWeightsFromDir(_ m: inout ModelStatus, _ dir: String) {
         if total > 0 { break }
     }
     if total > 0 { m.weightsOnDisk = total }
+}
+
+struct MixedQuantization {
+    var low: Int
+    var high: Int
+    var highShare: Double      // share of quantized weights stored at `high` bits
+    var averageBits: Double    // bits per weight, averaged over the quantized weights
+}
+
+/// Per-layer bit overrides next to the default (MLX mixed-precision quants such as OptiQ). Counts each quantized
+/// layer's weights from the safetensors headers: a packed U32 "<layer>.weight" with a "<layer>.scales" sibling
+/// holds rows × columns × 32 / bits weights. Nil for uniform quants or when the headers cannot be read.
+func mixedQuantization(dir: String, quant q: [String: Any], defaultBits: Int) -> MixedQuantization? {
+    var layerBits: [String: Int] = [:]
+    for (key, value) in q {
+        if let o = value as? [String: Any], let b = num(o["bits"]) { layerBits[key] = Int(b) }
+    }
+    let levels = Set(layerBits.values).union([defaultBits])
+    guard levels.count > 1, let low = levels.min(), let high = levels.max() else { return nil }
+    let fm = FileManager.default
+    var files: [String] = []
+    for sub in ["", "/target"] {
+        let d = dir + sub
+        let names = (try? fm.contentsOfDirectory(atPath: d)) ?? []
+        files = names.filter { $0.hasSuffix(".safetensors") }.map { (d + "/" + $0 as NSString).resolvingSymlinksInPath }
+        if !files.isEmpty { break }
+    }
+    var total = 0.0, atHigh = 0.0, bitSum = 0.0
+    for path in files {
+        guard let header = safetensorsHeader(path) else { return nil }
+        for (name, info) in header where name.hasSuffix(".weight") {
+            let layer = String(name.dropLast(".weight".count))
+            guard let t = info as? [String: Any], (t["dtype"] as? String) == "U32", header[layer + ".scales"] != nil,
+                  let shape = t["shape"] as? [Any] else { continue }
+            let bits = layerBits[layer] ?? defaultBits
+            let weights = shape.compactMap { num($0) }.reduce(1, *) * 32 / Double(bits)
+            total += weights
+            bitSum += weights * Double(bits)
+            if bits == high { atHigh += weights }
+        }
+    }
+    guard total > 0 else { return nil }
+    return MixedQuantization(low: low, high: high, highShare: atHigh / total, averageBits: bitSum / total)
+}
+
+/// The JSON header of a .safetensors file: an 8-byte little-endian length, then that many bytes of JSON.
+func safetensorsHeader(_ path: String) -> [String: Any]? {
+    guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+    defer { try? fh.close() }
+    guard let lengthBytes = try? fh.read(upToCount: 8), lengthBytes.count == 8 else { return nil }
+    var length: UInt64 = 0
+    for (i, byte) in lengthBytes.enumerated() { length |= UInt64(byte) << (8 * UInt64(i)) }
+    guard length > 0, length < 100_000_000, let body = try? fh.read(upToCount: Int(length)), body.count == Int(length) else { return nil }
+    return (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
 }
 
 // MARK: - Offload state file
