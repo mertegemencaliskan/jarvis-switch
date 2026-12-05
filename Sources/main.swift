@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var item: NSStatusItem!
     let popover = NSPopover()
     var watchers = Set<AnyCancellable>()
+    var powerWatchers = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppConfig.writeStarterIfMissing()
@@ -34,6 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.updateButton() } }
             .store(in: &watchers)
+        // Power reads on its own 1 Hz background timer while the panel is open; publish into the snapshot.
+        PowerMonitor.shared.$status
+            .receive(on: RunLoop.main)
+            .sink { [weak store] p in store?.updatePower(p) }
+            .store(in: &powerWatchers)
         updateButton()
         store.start()
         // Hidden test hooks: open the panel or Settings right after launch.
@@ -55,6 +61,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+
+    // Poll power only while the panel is open: it costs a pmset, two SMC opens and an IOReport sample per second.
+    func popoverWillShow(_ notification: Notification) {
+        PowerMonitor.shared.start()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        PowerMonitor.shared.stop()
     }
 
     func updateButton() {

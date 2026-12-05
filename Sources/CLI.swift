@@ -12,6 +12,7 @@ func probeOnce(_ r: Resolved, sampleSpeed: Bool = true) -> Snapshot {
     s.model = probeModel(baseURL: active.baseURL, configuredModel: active.alias)
     s.offload = readOffloadState(r.pauseMarker)
     s.memory = systemMemory()
+    s.power = samplePowerOnce()
     s.learning = probeLearning(metricsDir: r.metricsDir)
     s.updatedAt = Date()
     if sampleSpeed && s.model.requests.contains(where: { $0.phase == "decode" }) {
@@ -108,6 +109,19 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         if let j = m.processFootprint ?? m.memoryInUse { mm["assistantBytes"] = Int(min(j, mem.used)) }
         out["memory"] = mm
     }
+    if let p = s.power {
+        var pw: [String: Any] = [
+            "batteryPercent": p.batteryPercent,
+            "isCharging": p.isCharging,
+            "externalConnected": p.externalConnected,
+            "powerMode": p.powerMode,
+        ]
+        if let w = p.cpuWatts { pw["cpuWatts"] = (w * 10).rounded() / 10 }
+        if let w = p.gpuWatts { pw["gpuWatts"] = (w * 10).rounded() / 10 }
+        if let w = p.adapterWatts { pw["adapterWatts"] = (w * 10).rounded() / 10 }
+        if let w = p.adapterMaxWatts { pw["adapterMaxWatts"] = w }
+        out["power"] = pw
+    }
 
     if let l = s.learning {
         var lr: [String: Any] = [
@@ -192,6 +206,18 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     if let mem = s.memory {
         var line = "Memory: \(formatBytes(mem.free)) free of \(formatBytes(mem.total))"
         if let j = m.processFootprint ?? m.memoryInUse { line += " · \(name) \(formatBytes(min(j, mem.used))) · other \(formatBytes(max(0, mem.used - min(j, mem.used))))" }
+        out.append(line)
+    }
+    if let p = s.power {
+        let bat = p.batteryPercent >= 0 ? "\(p.batteryPercent)%" : "no battery"
+        var line = "Power: battery \(bat) · \(p.powerMode)"
+        if p.isCharging { line += " · charging" }
+        if p.externalConnected, let w = p.adapterWatts {
+            line += " · adapter \(fmtW(w))"
+            if let mx = p.adapterMaxWatts { line += " of \(mx) W" }
+        }
+        if let c = p.cpuWatts { line += " · CPU \(fmtW(c))" }
+        if let g = p.gpuWatts { line += " · GPU \(fmtW(g))" }
         out.append(line)
     }
     if let l = s.learning {

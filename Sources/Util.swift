@@ -129,3 +129,9 @@ func formatInt(_ n: Double) -> String {
     f.numberStyle = .decimal
     return f.string(from: NSNumber(value: Int(n))) ?? "\(Int(n))"
 }
+
+/// "8.4 W" / "12 W"; nil renders as "—" (never guessed).
+func fmtW(_ w: Double?) -> String {
+    guard let w = w else { return "—" }
+    return w >= 10 ? String(format: "%.0f W", w) : String(format: "%.1f W", w)
+}

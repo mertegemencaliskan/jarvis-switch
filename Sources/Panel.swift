@@ -44,6 +44,11 @@ struct PanelView: View {
             }
             SectionHeader(title: "Model", trailing: store.snap.model.reachable ? runtimeShort(store.snap.model.runtime) : nil)
             modelCard
+            if let p = store.snap.power {
+                SectionHeader(title: "Power",
+                              trailing: p.externalConnected ? (p.isCharging ? "Charging" : "Plugged in") : "On battery")
+                powerCard(p)
+            }
             if let l = store.snap.learning {
                 SectionHeader(title: "Learning & Hygiene",
                               trailing: l.projectsTracked > 0 ? "\(l.projectsTracked) projects" : "\(l.windowHours)h")
@@ -326,6 +331,53 @@ struct PanelView: View {
         out.locale = Locale(identifier: "en_US_POSIX")
         out.dateFormat = "MMM d"
         return out.string(from: date)
+    }
+
+    // MARK: power
+
+    private func powerCard(_ p: PowerStatus) -> some View {
+        let hasBattery = p.batteryPercent >= 0
+        let pct = hasBattery ? p.batteryPercent : nil
+        let meterColor = pct.map { $0 <= 10 ? Color.red : ($0 <= 20 ? Color.orange : .green) } ?? .blue
+        return Card {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: hasBattery ? batterySymbol(p) : "desktopcomputer")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(hasBattery ? meterColor : .secondary)
+                    Text("Battery").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Pill(text: p.powerMode, color: powerModeColor(p.powerMode), small: true)
+                    Spacer()
+                    if let pct = pct {
+                        Text("\(pct)%").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                    } else {
+                        Text("—").font(.system(size: 12.5, weight: .semibold))
+                    }
+                }
+                Meter(fraction: pct.map { Double($0) / 100 } ?? 0, color: hasBattery ? meterColor : .secondary.opacity(0.5))
+                HStack(spacing: 7) {
+                    Tile(icon: "cpu", label: "CPU", value: fmtW(p.cpuWatts), note: p.cpuWatts != nil ? "live" : nil, noteColor: .blue)
+                    Tile(icon: "square.grid.2x2", label: "GPU", value: fmtW(p.gpuWatts), note: p.gpuWatts != nil ? "live" : nil, noteColor: .blue)
+                    Tile(icon: "bolt.fill", label: "Adapter",
+                         value: p.externalConnected ? fmtW(p.adapterWatts) : "Unplugged",
+                         note: p.externalConnected ? p.adapterMaxWatts.map { "\($0) W max" } : "on battery")
+                }
+            }
+        }
+    }
+
+    private func batterySymbol(_ p: PowerStatus) -> String {
+        // SF Symbols: battery.100percent, battery.75percent, battery.50percent, battery.25percent, battery.0percent
+        let level = p.batteryPercent > 75 ? "100" : p.batteryPercent > 50 ? "75" : p.batteryPercent > 25 ? "50" : p.batteryPercent > 5 ? "25" : "0"
+        return symbol("battery.\(level)percent", or: "battery.50percent")
+    }
+
+    private func powerModeColor(_ mode: String) -> Color {
+        switch mode {
+        case "High Power": return .orange
+        case "Low Power": return .green
+        default: return .blue
+        }
     }
 
     // MARK: pause

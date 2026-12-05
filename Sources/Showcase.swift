@@ -48,6 +48,8 @@ func demoSnapshot() -> Snapshot {
                     contextTokens: 262_144, compactions: 1, updatedAt: now.addingTimeInterval(-600)),
     ]
     s.memory = SystemMemory(total: 51_539_607_552, used: 36.4e9)
+    s.power = PowerStatus(batteryPercent: 72, isCharging: false, externalConnected: true,
+                          powerMode: "Automatic", cpuWatts: 8.4, gpuWatts: 3.1, adapterWatts: 31, adapterMaxWatts: 96)
     s.learning = LearningStatus(windowHours: 24, totalRuns: 42, cleanPercent: 95, frictionRuns: 2, failedRuns: 0,
                                 evalPassed: 12, evalTotal: 12, lastCleanupDate: "2026-11-22", lastCleanupCount: 6,
                                 projectsTracked: 3)

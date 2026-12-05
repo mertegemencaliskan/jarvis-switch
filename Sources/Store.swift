@@ -9,6 +9,7 @@ struct Snapshot {
     var sessions: [SessionInfo] = []
     var active: ActiveModel?
     var memory: SystemMemory?
+    var power: PowerStatus?
     var learning: LearningStatus?
     /// Tokens per second measured between the last two refreshes while the model was writing.
     var liveTokensPerSecond: Double?
@@ -136,6 +137,13 @@ final class Store: ObservableObject {
     /// Command-line modes probe synchronously and hand the result over.
     func setSnapshotForCLI(_ s: Snapshot) { snap = s }
 
+    /// PowerMonitor publishes on the main queue; this is its entry point into the snapshot.
+    func updatePower(_ p: PowerStatus?) {
+        var s = snap
+        s.power = p
+        snap = s
+    }
+
     // MARK: derived state
 
     var kind: Kind { Kind.from(snap, busy: offloadBusy != nil) }
@@ -234,6 +242,7 @@ final class Store: ObservableObject {
                    let req = s.model.requests.max(by: { $0.contextTokens < $1.contextTokens }) {
                     self.lastLiveContext[running.key] = req.contextTokens
                 }
+                s.power = self.snap.power
                 self.snap = s
                 if wantReady { self.lastReadiness = now }
                 if wantJobs { self.lastJobs = now }
