@@ -229,12 +229,14 @@ final class PowerMonitor: ObservableObject {
     static let shared = PowerMonitor()
     @Published private(set) var status: PowerStatus?
     private let queue = DispatchQueue(label: "jarvis-switch.power", qos: .utility)
+    private let modeQueue = DispatchQueue(label: "jarvis-switch.power-mode", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var energy: EnergySampler?
     private var energyFailures = 0
     private var smcFailures = 0
-    private var mode = "Automatic"
+    private var mode: String?
     private var modeTime = Date.distantPast
+    private var modePending = false
     private var external: Bool?
 
     private init() {
@@ -268,22 +270,24 @@ final class PowerMonitor: ObservableObject {
         energy = nil
         energyFailures = 0
         smcFailures = 0
+        mode = nil
         modeTime = .distantPast
         external = nil
     }
 
     private func tick() {
         guard let battery = readBattery() else { publish(nil); return }
-        let now = Date()
-        if external != battery.external || now.timeIntervalSince(modeTime) >= 2 {
-            mode = powerMode()
-            modeTime = now
-            if external != battery.external { smcFailures = 0 }
+        if external != battery.external {
+            smcFailures = 0
             external = battery.external
+            mode = nil
+            modeTime = .distantPast
         }
+        refreshMode(at: Date())
 
         let trySMC = smcFailures < 3
-        var (status, smcWorked) = powerStatus(battery, mode: mode, trySMC: trySMC)
+        let currentMode = mode ?? (ProcessInfo.processInfo.isLowPowerModeEnabled ? "Low Power" : "—")
+        var (status, smcWorked) = powerStatus(battery, mode: currentMode, trySMC: trySMC)
         if battery.external && trySMC { smcFailures = smcWorked ? 0 : smcFailures + 1 }
 
         if energyFailures < 3 {
@@ -299,6 +303,19 @@ final class PowerMonitor: ObservableObject {
             }
         }
         publish(status)
+    }
+
+    private func refreshMode(at time: Date) {
+        guard !modePending, time.timeIntervalSince(modeTime) >= 2 else { return }
+        modeTime = time
+        modePending = true
+        modeQueue.async { [self] in
+            let reading = powerMode()
+            queue.async { [self] in
+                modePending = false
+                if modeTime == time { mode = reading }
+            }
+        }
     }
 
     private func publish(_ reading: PowerStatus?) {
