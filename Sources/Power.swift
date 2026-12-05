@@ -225,11 +225,13 @@ func samplePowerOnce() -> PowerStatus? {
     return status
 }
 
-final class PowerMonitor: ObservableObject {
-    static let shared = PowerMonitor()
-    @Published private(set) var status: PowerStatus?
+final class PowerSampler {
     private let queue = DispatchQueue(label: "jarvis-switch.power", qos: .utility)
     private let modeQueue = DispatchQueue(label: "jarvis-switch.power-mode", qos: .utility)
+    private let sampleLock = NSLock()
+    private let onChange: ((PowerStatus?) -> Void)?
+    private var sample: (status: PowerStatus, at: TimeInterval)?
+    private var wakeObserver: NSObjectProtocol?
     private var timer: DispatchSourceTimer?
     private var energy: EnergySampler?
     private var energyFailures = 0
@@ -239,10 +241,22 @@ final class PowerMonitor: ObservableObject {
     private var modePending = false
     private var external: Bool?
 
-    private init() {
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+    init(onChange: ((PowerStatus?) -> Void)? = nil) {
+        self.onChange = onChange
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
             self.queue.async { self.reset() }
+        }
+    }
+
+    deinit {
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+    }
+
+    var latest: PowerStatus? {
+        sampleLock.withLock {
+            guard let sample, ProcessInfo.processInfo.systemUptime - sample.at < 3 else { return nil }
+            return sample.status
         }
     }
 
@@ -273,6 +287,7 @@ final class PowerMonitor: ObservableObject {
         mode = nil
         modeTime = .distantPast
         external = nil
+        publish(nil)
     }
 
     private func tick() {
@@ -319,9 +334,27 @@ final class PowerMonitor: ObservableObject {
     }
 
     private func publish(_ reading: PowerStatus?) {
+        let changed = sampleLock.withLock {
+            let previous = sample?.status
+            sample = reading.map { ($0, ProcessInfo.processInfo.systemUptime) }
+            return previous != reading
+        }
+        if changed { onChange?(reading) }
+    }
+}
+
+final class PowerMonitor: ObservableObject {
+    static let shared = PowerMonitor()
+    @Published private(set) var status: PowerStatus?
+
+    private lazy var sampler = PowerSampler { [weak self] reading in
         DispatchQueue.main.async { [weak self] in
-            guard self?.status != reading else { return }
             self?.status = reading
         }
     }
+
+    private init() {}
+
+    func start() { sampler.start() }
+    func stop() { sampler.stop() }
 }

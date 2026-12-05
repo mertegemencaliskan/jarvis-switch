@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4 (2026-12-05)
+- Added live Power readings below Model on macOS and the mobile dashboard. Power shows battery level, charging state, power mode, and CPU, GPU, and adapter watts where the Mac reports them.
+- The mobile companion samples Power once a second while the dashboard is active, including when the menu-bar panel is closed.
+
 ## 0.5.3 (2026-12-02)
 - Mixed-precision MLX models (for example OptiQ quants, which store some layers at 8-bit and the rest at 4-bit) are shown as mixed: the panel, `--status` and `--doctor` say e.g. "mixed 4/8-bit · 32% of weights at 8-bit, ≈5.3 bits per weight", counted from the safetensors headers. The quality estimate uses that average instead of the 4-bit default.
 - `--doctor` names the weight format the same way as the panel (4/8-bit mixed, BF16, GGUF formats).

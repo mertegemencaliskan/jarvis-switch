@@ -188,6 +188,32 @@ function renderModel(sample) {
   ]);
 }
 
+function renderPower(power) {
+  $("power_section").hidden = !power;
+  if (!power) return;
+  const { batteryPercent, powerMode, externalConnected, isCharging, cpuWatts, gpuWatts, adapterWatts, adapterMaxWatts } = power;
+  const hasBattery = Number.isFinite(batteryPercent) && batteryPercent >= 0 && batteryPercent <= 100;
+  const hasMode = Boolean(powerMode && powerMode !== "—");
+  $("power_battery").hidden = !hasBattery;
+  $("battery_meter").hidden = !hasBattery;
+  $("power_mode").hidden = !hasMode;
+  $("power_mode").parentElement.hidden = !hasBattery && !hasMode;
+  text("power_source", externalConnected ? (isCharging ? "Charging" : "AC power") : "On battery");
+  text("power_mode", powerMode ?? "");
+  if (hasBattery) {
+    text("battery_percent", batteryPercent + "%");
+    meter("battery_meter", batteryPercent / 100, batteryPercent <= 10 ? "--red" : batteryPercent <= 20 ? "--orange" : "--green");
+  }
+
+  const watts = (value) => Number.isFinite(value) ? value.toFixed(1) + " W" : "—";
+  text("cpu_power", watts(cpuWatts));
+  text("gpu_power", watts(gpuWatts));
+  text("adapter_power", externalConnected ? watts(adapterWatts) : "Unplugged");
+  const hasRating = externalConnected && Number.isFinite(adapterMaxWatts);
+  $("adapter_rating").hidden = !hasRating;
+  text("adapter_rating", hasRating ? adapterMaxWatts + " W max" : "");
+}
+
 function recurrence(job, timezone) {
   if (job.kind === "at") return "One time";
   if (job.kind === "every" && job.everyMs > 0) return "Every " + duration(job.everyMs / 1000);
@@ -286,6 +312,7 @@ function render(sample) {
   renderActivity(sample);
   renderContext(sample.context, gateway.live);
   renderModel(sample);
+  renderPower(sample.power);
   renderSchedule(sample);
   refreshLearning();
   text("freshness", "Live");
@@ -298,6 +325,7 @@ function waiting(message, label) {
     text("speed_note", "last seen");
     $("speed_note").classList.remove("live");
   }
+  if (lastSample?.power) text("power_source", "Last seen");
   text("freshness", lastSample ? "Last seen · " + dateLabel(lastSample.sampledAtMs, Date.now(), lastSample.timezone) : "");
 }
 

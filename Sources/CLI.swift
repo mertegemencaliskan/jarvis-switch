@@ -111,11 +111,11 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     }
     if let p = s.power {
         var pw: [String: Any] = [
-            "batteryPercent": p.batteryPercent,
             "isCharging": p.isCharging,
             "externalConnected": p.externalConnected,
-            "powerMode": p.powerMode,
         ]
+        if p.batteryPercent >= 0 { pw["batteryPercent"] = p.batteryPercent }
+        if p.powerMode != "—" { pw["powerMode"] = p.powerMode }
         if let w = p.cpuWatts { pw["cpuWatts"] = (w * 10).rounded() / 10 }
         if let w = p.gpuWatts { pw["gpuWatts"] = (w * 10).rounded() / 10 }
         if let w = p.adapterWatts { pw["adapterWatts"] = (w * 10).rounded() / 10 }

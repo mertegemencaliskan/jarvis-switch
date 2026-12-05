@@ -16,6 +16,7 @@ A native macOS menu-bar app (Swift, MIT) for someone running their own AI assist
   its thinking effort; id, runtime, weight and KV-cache quantization, live tokens per second, time to first token,
   and an estimated quality kept versus BF16
 - Mac memory: the assistant's share, other apps and free, out of total RAM
+- Battery level, power mode, and available CPU, GPU and adapter wattage
 
 It can also pause the assistant to free RAM and GPU for another task, by running commands the person
 chooses. It only reads local endpoints and never needs tokens or API keys.
@@ -86,8 +87,9 @@ Top-level keys: `name`, `state` (`idle`, `working`, `resting`, `paused`, `offlin
 `gateway`, `jobs` (`running`, `next`, `lastRunFailed`), `context` (`session`, `tokens`, `windowTokens`,
 `percent`, `phase`, `compactions`, `compacted`, `live`), `model` (`id`, `runtime`, `weights`, `kvCache`,
 `estimatedQualityPercent`, `liveTokensPerSecond`, `decodeTokensPerSecond`, `timeToFirstTokenSeconds`,
-`processMemoryBytes`, …), `memory` (`totalBytes`, `usedBytes`, `freeBytes`, `assistantBytes`) and
-`offload`. Values that are unknown are left out, never guessed. When the model is writing, `--status`
+`processMemoryBytes`, …), `memory` (`totalBytes`, `usedBytes`, `freeBytes`, `assistantBytes`),
+`power` (`batteryPercent`, `isCharging`, `externalConnected`, `powerMode`, `cpuWatts`, `gpuWatts`,
+`adapterWatts`, `adapterMaxWatts`) and `offload`. Unknown values are omitted. When the model is writing, `--status`
 takes a second sample one second later to measure live speed.
 
 Exit codes: `--status` always exits 0; `--doctor` exits 1 when any check fails.

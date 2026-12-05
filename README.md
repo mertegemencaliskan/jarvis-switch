@@ -71,6 +71,7 @@ when a new version is out.
 - **Model**: live speed, first-token time, KV-cache size and bits, Mac memory, and the estimated quality
   kept. **Details** adds weight quantization, size on disk, KV format, peak memory, prompt-cache hits and
   speculative decoding.
+- **Power** shows battery level, power mode, and available CPU, GPU, and adapter wattage.
 - **Pause**: Light (free the model's memory) or Deep (stop the model server), then Resume.
 
 Everything refreshes every second by default; you can slow it down in Settings.
@@ -191,6 +192,8 @@ bash mobile/install.sh /path/to/openclaw.sqlite /path/to/openclaw-agent.sqlite
 ```
 
 It installs a LaunchAgent bound to your LAN interface with a generated bearer key (and optional Tailnet listener), shares the menu bar's live model sample without extra polling, and can show a **Learning & Hygiene** card (24h clean-run rate, benchmark score, and cleanup receipts): pass your assistant's root folder (the one holding `logs/run_metrics.jsonl`) as the fifth argument, after the interface and port: `bash mobile/install.sh CRON_DB SESSION_DB en0 8768 /path/to/assistant`.
+
+The mobile **Power** card updates every second while you view the dashboard, including with the Mac panel closed. To update the companion after a release, rerun the install command with your existing arguments.
 
 ## Troubleshooting
 

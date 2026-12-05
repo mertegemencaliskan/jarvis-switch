@@ -85,6 +85,22 @@
       </div>
     </section>
 
+    <section id="power_section" aria-labelledby="power_label" hidden>
+      <h2 id="power_label">Power <span id="power_source"></span></h2>
+      <div class="card model">
+        <div class="between">
+          <span class="badge" id="power_mode" hidden></span>
+          <span id="power_battery" hidden><span class="muted">Battery</span> <strong id="battery_percent"></strong></span>
+        </div>
+        <div class="meter" id="battery_meter" aria-hidden="true" hidden><span></span></div>
+        <div class="tiles">
+          <div class="tile"><span>CPU</span><strong id="cpu_power">—</strong></div>
+          <div class="tile"><span>GPU</span><strong id="gpu_power">—</strong></div>
+          <div class="tile"><span>Adapter</span><strong id="adapter_power">—</strong><small id="adapter_rating" hidden></small></div>
+        </div>
+      </div>
+    </section>
+
     <section id="learning_section" aria-labelledby="learning_label" hidden>
       <h2 id="learning_label">Learning &amp; Hygiene <span id="learning_window"></span></h2>
       <div class="card rows">
