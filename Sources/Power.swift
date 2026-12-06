@@ -283,13 +283,16 @@ private func readTelemetry(external: Bool, trySMC: Bool) -> TelemetryReading {
     if external, out.adapterWatts == nil { out.adapterWatts = regAdapterW }
     if out.source == nil, (out.systemWatts != nil || out.adapterWatts != nil) { out.source = "iokit" }
 
-    // Instantaneous battery net power: on AC, AppleSmartBattery PowerTelemetryData lags 15-30s behind
-    // sudden bursts. Whenever live SMC System exceeds Adapter near the adapter's continuous ceiling
-    // (>= 80% of rated adapter watts, ignoring brief 1s USB-C PD step-ramp transients at low power),
-    // compute instantaneous battery assist directly from PDTR - PSTR.
+    // Instantaneous battery net power: on AC, AppleSmartBattery PowerTelemetryData lags 15-30s in
+    // BOTH directions (slow to show sudden bursts AND slow to clear past discharge after load drops).
+    // Near the adapter ceiling (>= 80% rated adapter W), compute instant assist from PDTR - PSTR;
+    // below the ceiling when live PDTR already covers PSTR, clear stale negative registry discharge.
     if external {
         let acFloor = Double(out.adapterMaxWatts ?? 94) * 0.80
         if let sys = smc.systemWatts, let ad = smc.adapterWatts, sys >= acFloor, sys > ad + 2.5 {
+            out.batteryWatts = signedWattsInRange(ad - sys)
+        } else if let sys = smc.systemWatts, let ad = smc.adapterWatts,
+                  let rb = regBatteryW, rb < -2.0, sys < acFloor, ad >= sys - 2.0 {
             out.batteryWatts = signedWattsInRange(ad - sys)
         } else if let rb = regBatteryW {
             out.batteryWatts = rb

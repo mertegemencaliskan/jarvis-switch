@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.6 (2026-12-06)
+- **Eliminated post-burst stale discharge readings:** cleared 15–30 s lagging negative `AppleSmartBattery` `BatteryPower` values whenever live AppleSMC confirms the Mac has dropped below the adapter ceiling and DC-in (`PDTR`) covers whole-Mac draw (`PSTR`), preventing false `Burst (Battery assist)` readouts at idle/cruise wattages.
+
 ## 0.5.5 (2026-12-06)
 - **Fixed AppleSMC power telemetry on Apple Silicon:** corrected the `SMCKeyData_t` `keyInfo.dataSize` struct offset (`26 → 28`) in `Power.swift`, unlocking 1-second live `PSTR` (whole-Mac System W), `PDTR` (DC-in Adapter W), `PHPC` (SoC Package W), and `PTHS` (Thermal W) readings in a single SMC open per tick instead of falling back to 15–30 s stale `AppleSmartBattery` averages.
 - **Instantaneous battery-assist detection:** computes live `PDTR − PSTR` net battery draw near the adapter ceiling (`≥ 80%` rated adapter watts) so sudden discharge bursts appear immediately in orange (`−X W batt`) without USB-C PD low-watt step-ramp false positives.
