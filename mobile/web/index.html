@@ -94,9 +94,21 @@
         </div>
         <div class="meter" id="battery_meter" aria-hidden="true" hidden><span></span></div>
         <div class="tiles">
-          <div class="tile"><span>CPU</span><strong id="cpu_power">—</strong></div>
-          <div class="tile"><span>GPU</span><strong id="gpu_power">—</strong></div>
-          <div class="tile"><span>Adapter</span><strong id="adapter_power">—</strong><small id="adapter_rating" hidden></small></div>
+          <div class="tile"><span id="system_power_label">System</span><strong id="system_power">—</strong><small id="system_power_note"></small></div>
+          <div class="tile"><span>GPU</span><strong id="gpu_power">—</strong><small id="gpu_power_note"></small></div>
+          <div class="tile"><span>Adapter</span><strong id="adapter_power">—</strong><small id="adapter_rating"></small></div>
+        </div>
+        <div class="meter_group" id="efficiency_section" hidden>
+          <div class="between eff_head">
+            <span class="eff_left"><span class="muted">Efficiency</span> <span class="badge eff_zone" id="eff_zone"></span></span>
+            <strong id="eff_summary"></strong>
+          </div>
+          <div class="meter power_band_meter" id="eff_meter" aria-hidden="true"><i class="cruise_band" id="eff_cruise_band"></i><span></span></div>
+          <div class="between eff_scale">
+            <span>Eco &lt;55 W</span>
+            <span id="eff_cruise_label">Cruise 55–74 W</span>
+            <span id="eff_max_label">94 W max</span>
+          </div>
         </div>
       </div>
     </section>

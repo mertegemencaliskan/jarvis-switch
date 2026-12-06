@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5 (2026-12-06)
+- **Fixed AppleSMC power telemetry on Apple Silicon:** corrected the `SMCKeyData_t` `keyInfo.dataSize` struct offset (`26 → 28`) in `Power.swift`, unlocking 1-second live `PSTR` (whole-Mac System W), `PDTR` (DC-in Adapter W), `PHPC` (SoC Package W), and `PTHS` (Thermal W) readings in a single SMC open per tick instead of falling back to 15–30 s stale `AppleSmartBattery` averages.
+- **Instantaneous battery-assist detection:** computes live `PDTR − PSTR` net battery draw near the adapter ceiling (`≥ 80%` rated adapter watts) so sudden discharge bursts appear immediately in orange (`−X W batt`) without USB-C PD low-watt step-ramp false positives.
+- **Live Power & Efficiency display (macOS + mobile + CLI):** replaced the blank `CPU` tile on hosts whose unprivileged CPU energy counter stays zero with live `System` (whole-Mac watts + `SoC W` subtitle), added live `Wh / 1k tok` and `tok / W` efficiency telemetry (computed only during active decode, never dividing idle watts by historical speed), a live operating-zone pill (`Idle` / `Eco` / `Cruise` / `Auto` / `Burst`), optional power-governor preset readout, and a power-band gauge highlighting the 55–74 W long-haul cruise window.
+- **Published M5 Pro Power & Efficiency Curve:** added real 10-point direct AppleSMC measurements (`docs/power-efficiency-curve.json`), dark/light vector + 2× PNG charts, and `scripts/plot_power_curve.py` to the README.
+
 ## 0.5.4 (2026-12-05)
 - Added live Power readings below Model on macOS and the mobile dashboard. Power shows battery level, charging state, power mode, and CPU, GPU, and adapter watts where the Mac reports them.
 - The mobile companion samples Power once a second while the dashboard is active, including when the menu-bar panel is closed.

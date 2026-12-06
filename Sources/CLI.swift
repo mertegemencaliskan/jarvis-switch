@@ -12,7 +12,7 @@ func probeOnce(_ r: Resolved, sampleSpeed: Bool = true) -> Snapshot {
     s.model = probeModel(baseURL: active.baseURL, configuredModel: active.alias)
     s.offload = readOffloadState(r.pauseMarker)
     s.memory = systemMemory()
-    s.power = samplePowerOnce()
+    s.power = samplePowerOnce(metricsDir: r.metricsDir)
     s.learning = probeLearning(metricsDir: r.metricsDir)
     s.updatedAt = Date()
     if sampleSpeed && s.model.requests.contains(where: { $0.phase == "decode" }) {
@@ -116,10 +116,35 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         ]
         if p.batteryPercent >= 0 { pw["batteryPercent"] = p.batteryPercent }
         if p.powerMode != "—" { pw["powerMode"] = p.powerMode }
+        if let w = p.systemWatts { pw["systemWatts"] = (w * 10).rounded() / 10 }
+        if let w = p.socWatts { pw["socWatts"] = (w * 10).rounded() / 10 }
+        if let w = p.thermalWatts { pw["thermalWatts"] = (w * 10).rounded() / 10 }
         if let w = p.cpuWatts { pw["cpuWatts"] = (w * 10).rounded() / 10 }
         if let w = p.gpuWatts { pw["gpuWatts"] = (w * 10).rounded() / 10 }
         if let w = p.adapterWatts { pw["adapterWatts"] = (w * 10).rounded() / 10 }
         if let w = p.adapterMaxWatts { pw["adapterMaxWatts"] = w }
+        if let w = p.batteryWatts { pw["batteryWatts"] = (w * 10).rounded() / 10 }
+        if let src = p.telemetrySource { pw["source"] = src }
+        if let g = p.governor {
+            var gv: [String: Any] = ["highPowerBurst": g.highPowerBurst]
+            if let preset = g.cruisePreset { gv["cruisePreset"] = preset }
+            if let target = g.cruiseTargetW { gv["cruiseTargetW"] = (target * 10).rounded() / 10 }
+            if let duty = g.backgroundDuty { gv["backgroundDuty"] = (duty * 100).rounded() / 100 }
+            if let mode = g.budgetMode { gv["budgetMode"] = mode }
+            pw["governor"] = gv
+        }
+        if let eff = computeEfficiency(power: p, model: s.model, liveSpeed: s.liveTokensPerSecond) {
+            var ef: [String: Any] = [
+                "systemWatts": (eff.systemWatts * 10).rounded() / 10,
+                "live": eff.live,
+                "zone": eff.zone,
+                "zoneDetail": eff.zoneDetail,
+            ]
+            if let tps = eff.tokensPerSecond { ef["tokensPerSecond"] = (tps * 10).rounded() / 10 }
+            if let wh = eff.whPer1kTokens { ef["whPer1kTokens"] = (wh * 1000).rounded() / 1000 }
+            if let tpw = eff.tokensPerWatt { ef["tokensPerWatt"] = (tpw * 100).rounded() / 100 }
+            pw["efficiency"] = ef
+        }
         out["power"] = pw
     }
 
@@ -212,13 +237,28 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         let bat = p.batteryPercent >= 0 ? "\(p.batteryPercent)%" : "no battery"
         var line = "Power: battery \(bat) · \(p.powerMode)"
         if p.isCharging { line += " · charging" }
+        if let sys = p.systemWatts { line += " · system \(fmtW(sys))" }
+        if let soc = p.socWatts { line += " (SoC \(fmtW(soc)))" }
         if p.externalConnected, let w = p.adapterWatts {
             line += " · adapter \(fmtW(w))"
             if let mx = p.adapterMaxWatts { line += " of \(mx) W" }
         }
+        if let bw = p.batteryWatts, abs(bw) >= 1.5 {
+            line += bw < 0 ? " · battery −\(fmtW(abs(bw)))" : " · +\(fmtW(bw)) chg"
+        }
         if let c = p.cpuWatts { line += " · CPU \(fmtW(c))" }
         if let g = p.gpuWatts { line += " · GPU \(fmtW(g))" }
         out.append(line)
+        if let eff = computeEfficiency(power: p, model: s.model, liveSpeed: s.liveTokensPerSecond) {
+            var eline = "  Efficiency: \(eff.zone) (\(eff.zoneDetail))"
+            if eff.live, let wh = eff.whPer1kTokens, let tpw = eff.tokensPerWatt {
+                eline += String(format: " · %.2f Wh/1k tok · %.2f tok/W live", wh, tpw)
+            }
+            if let g = p.governor, let preset = cruisePresetLabel(g.cruisePreset) {
+                eline += " · \(preset)" + (g.highPowerBurst ? " + High Power burst" : "")
+            }
+            out.append(eline)
+        }
     }
     if let l = s.learning {
         let scope = l.projectsTracked > 0 ? "\(l.windowHours)h · \(l.projectsTracked) projects" : "\(l.windowHours)h"

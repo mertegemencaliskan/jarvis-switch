@@ -71,7 +71,7 @@ when a new version is out.
 - **Model**: live speed, first-token time, KV-cache size and bits, Mac memory, and the estimated quality
   kept. **Details** adds weight quantization, size on disk, KV format, peak memory, prompt-cache hits and
   speculative decoding.
-- **Power** shows battery level, power mode, and available CPU, GPU, and adapter wattage.
+- **Power & Efficiency**: battery level, macOS energy mode, live whole-Mac (`System` via AppleSMC `PSTR`), SoC (`PHPC`), GPU (`IOReport`), and adapter (`PDTR`) wattage with instant battery-assist detection, plus live token energy efficiency (`Wh / 1k tok`, `tok/W`, operating zone, and a 55–74 W long-haul cruise gauge).
 - **Pause**: Light (free the model's memory) or Deep (stop the model server), then Resume.
 
 Everything refreshes every second by default; you can slow it down in Settings.
@@ -174,6 +174,41 @@ typical size of the quality loss reported for modern 7B–70B models:
 The real loss depends on the task. 4-bit models often match BF16 on reasoning and coding benchmarks, but
 can lose much more on OCR-style and exact-transcription work. An 8-bit KV cache is close to lossless; a
 4-bit one costs a little more at very long contexts. Treat the figures as a guide, and test your own workload.
+
+## M5 Pro Power & Efficiency Curve
+
+Measured directly on an **Apple M5 Pro (48 GB unified, 20-core GPU, 94 W USB-C adapter)** running
+`Qwen3.8-27B-OptiQ-4bit` on Splash 1.7.5 (DFlash2 + int8 KV cache) using zero-overhead AppleSMC `PSTR`
+(whole-Mac system power), `PDTR` (DC-in adapter), and `PHPC` (SoC package) telemetry at 0.5 s cadence
+([raw data](docs/power-efficiency-curve.json)):
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/power-efficiency-curve-dark.png">
+    <img src="docs/power-efficiency-curve-light.png" width="100%" alt="Apple M5 Pro local LLM power vs throughput and Wh per 1,000 tokens efficiency curve">
+  </picture>
+</p>
+
+| Operating Point | macOS Mode | Lanes | Duty | Mean System W | Peak W | Mean SoC W | Eff. tok/s | Active tok/s | Wh / 1k tok | tok / W |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Idle** | Automatic | 0 | 0% | 14.4 W | 16.5 W | 7.0 W | 0.0 | 0.0 | — | — |
+| **Low Power · 1L** | Low Power | 1 | 100% | 25.5 W | 48.3 W | 17.2 W | 14.5 | 14.7 | 0.487 | 0.57 |
+| **Low Power · 2L** ★ Min Wh | Low Power | 2 | 100% | **25.7 W** | 54.4 W | 17.4 W | **25.6** | 25.9 | **0.279** | **1.00** |
+| **Cruise 60W · 1L** | Automatic | 1 | 65% | 58.0 W | 86.7 W | 43.0 W | 23.8 | 37.0 | 0.679 | 0.41 |
+| **Cruise 65W · 2L** ★ Long-Haul | Automatic | 2 | 65% | **60.6 W** | 90.8 W | 44.3 W | **42.6** | **66.4** | **0.395** | **0.70** |
+| **Cruise 70W · 1L** | Automatic | 1 | 80% | 69.2 W | 89.8 W | 51.4 W | 30.8 | 39.0 | 0.625 | 0.44 |
+| **Automatic · 1L** | Automatic | 1 | 100% | 77.8 W | 86.2 W | 60.5 W | 36.6 | 37.0 | 0.591 | 0.47 |
+| **Automatic · 2L** | Automatic | 2 | 100% | 79.5 W | 90.6 W | 62.2 W | 65.0 | 65.8 | 0.340 | 0.82 |
+| **High Power · 1L** (Burst) | High Power | 1 | 100% | 78.9 W | 90.8 W | 60.7 W | **39.3** | **39.7** | 0.558 | 0.50 |
+| **High Power · 2L** | High Power | 2 | 100% | 80.1 W | 89.8 W | 62.2 W | 64.8 | 65.6 | 0.343 | 0.81 |
+
+Key takeaways for long-haul local AI on Apple Silicon:
+- **2-lane batching is the biggest efficiency win (+75–78% tok/W at nearly identical watts):** decode is memory-bandwidth bound, so serving 2 concurrent streams reads weights once per step (`Low 2L` adds only `+0.3 W` over `Low 1L` for `+76%` throughput; `Auto 2L` adds only `+1.6 W` over `Auto 1L` for `+78%` throughput).
+- **Best ultra-low-energy mode (`Low Power · 2L`):** **`25.7 W`** mean, **`0.279 Wh / 1k tok`** (`1.00 tok/W`) — ideal for quiet overnight runs or battery operation.
+- **Best 55–74 W long-haul cruise (`Cruise 65W · 2L`):** **`60.6 W`** mean via 2-lane Automatic + 65% inter-turn background duty pacing — delivers **`42.6 tok/s`** effective (`66.4 tok/s` active), **`0.395 Wh / 1k tok`**, and leaves ~24 W of adapter and thermal headroom below the ~84 W continuous AC ceiling.
+- **Interactive High Power bursts pay off on 1 lane:** `High Power · 1L` boosts single-stream interactive chat by **`+7.3%`** (`36.6 → 39.3 tok/s`) and actually lowers energy per token (`0.591 → 0.558 Wh / 1k`) for only `+1.1 W`, while interactive turns bypass background pacing completely.
+
+Jarvis Switch renders this live right inside the **Power** card on both macOS and mobile (`System W`, `SoC W`, `GPU W`, `Adapter W`, instant battery-assist indicator, live `Wh/1k` + `tok/W`, and the 55–74 W Cruise power-band gauge).
 
 ## Pause commands
 

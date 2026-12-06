@@ -6,7 +6,7 @@ Key facts for agents:
 
 - Settings file: `~/.config/jarvis-switch/config.json`, all fields optional, re-read live; schema in `config.schema.json`. Never store secrets there.
 - `jarvis-switch --doctor [--json]` checks the setup and says what to change (exit 1 if a check fails).
-- `jarvis-switch --status [--json]` prints the live status; JSON keys: state, gateway, jobs, context, model, memory, offload.
+- `jarvis-switch --status [--json]` prints the live status; JSON keys: state, gateway, jobs, context, model, memory, power, learning, offload.
 - Model servers recognised: Splash (MLX), LM Studio, Ollama, any OpenAI-compatible server.
 - Builds with the Xcode Command Line Tools only; do not use SwiftUI @State (needs Xcode's macro plugin).
 

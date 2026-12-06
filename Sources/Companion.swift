@@ -115,10 +115,10 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
 
 /// One line per second for the companion's local web server. This path performs only passive probes.
 func streamCompanionStatus(cronDB: String, sessionDB: String) {
-    // The web server runs this process only while viewers are requesting status.
-    let power = PowerSampler()
-    power.start()
     var resolved = Resolved.resolve(AppConfig.load())
+    // The web server runs this process only while viewers are requesting status.
+    let power = PowerSampler(metricsDir: resolved.metricsDir)
+    power.start()
     var configDate = AppConfig.modificationDate()
     var previous = Snapshot()
     var readinessAt = -Double.infinity
@@ -132,6 +132,7 @@ func streamCompanionStatus(cronDB: String, sessionDB: String) {
         if modified != configDate {
             configDate = modified
             resolved = Resolved.resolve(AppConfig.load())
+            power.setMetricsDir(resolved.metricsDir)
         }
         let withReadiness = !previous.gateway.live || tick - readinessAt >= 15
         let schedule = companionSchedule(cronDB)

@@ -339,30 +339,115 @@ struct PanelView: View {
         let hasBattery = p.batteryPercent >= 0
         let pct = hasBattery ? p.batteryPercent : nil
         let meterColor = pct.map { $0 <= 10 ? Color.red : ($0 <= 20 ? Color.orange : .green) } ?? .blue
+        let eff = computeEfficiency(power: p, model: store.snap.model, liveSpeed: store.snap.liveTokensPerSecond)
+
+        let adapterNote: String?
+        let adapterNoteColor: Color?
+        if p.externalConnected {
+            if let bw = p.batteryWatts, bw < -2.0 {
+                adapterNote = "−\(fmtW(abs(bw))) batt"
+                adapterNoteColor = .orange
+            } else if p.isCharging, let bw = p.batteryWatts, bw > 2.0 {
+                adapterNote = "+\(fmtW(bw)) chg"
+                adapterNoteColor = .green
+            } else {
+                adapterNote = p.adapterMaxWatts.map { "\($0) W max" }
+                adapterNoteColor = nil
+            }
+        } else {
+            adapterNote = p.batteryWatts.map { "\(fmtW(abs($0))) draw" } ?? "on battery"
+            adapterNoteColor = nil
+        }
+
         return Card {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: hasBattery ? batterySymbol(p) : "desktopcomputer")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(hasBattery ? meterColor : .secondary)
-                    Text("Battery").font(.system(size: 12)).foregroundStyle(.secondary)
-                    Pill(text: p.powerMode, color: powerModeColor(p.powerMode), small: true)
-                    Spacer()
-                    if let pct = pct {
-                        Text("\(pct)%").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
-                    } else {
-                        Text("—").font(.system(size: 12.5, weight: .semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: hasBattery ? batterySymbol(p) : "desktopcomputer")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(hasBattery ? meterColor : .secondary)
+                        Text("Battery").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Pill(text: p.powerMode, color: powerModeColor(p.powerMode), small: true)
+                        Spacer()
+                        if let pct = pct {
+                            Text("\(pct)%").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                        } else {
+                            Text("—").font(.system(size: 12.5, weight: .semibold))
+                        }
                     }
+                    Meter(fraction: pct.map { Double($0) / 100 } ?? 0, color: hasBattery ? meterColor : .secondary.opacity(0.5))
                 }
-                Meter(fraction: pct.map { Double($0) / 100 } ?? 0, color: hasBattery ? meterColor : .secondary.opacity(0.5))
                 HStack(spacing: 7) {
-                    Tile(icon: "cpu", label: "CPU", value: fmtW(p.cpuWatts), note: p.cpuWatts != nil ? "live" : nil, noteColor: .blue)
-                    Tile(icon: "square.grid.2x2", label: "GPU", value: fmtW(p.gpuWatts), note: p.gpuWatts != nil ? "live" : nil, noteColor: .blue)
+                    if let sys = p.systemWatts {
+                        Tile(icon: "bolt.circle", label: "System", value: fmtW(sys),
+                             note: p.socWatts.map { "SoC \(fmtW($0))" } ?? "live", noteColor: .blue)
+                    } else {
+                        Tile(icon: "cpu", label: "CPU", value: fmtW(p.cpuWatts),
+                             note: p.cpuWatts != nil ? "live" : nil, noteColor: .blue)
+                    }
+                    Tile(icon: "square.grid.2x2", label: "GPU", value: fmtW(p.gpuWatts),
+                         note: p.gpuWatts != nil ? "live" : nil, noteColor: .blue)
                     Tile(icon: "bolt.fill", label: "Adapter",
                          value: p.externalConnected ? fmtW(p.adapterWatts) : "Unplugged",
-                         note: p.externalConnected ? p.adapterMaxWatts.map { "\($0) W max" } : "on battery")
+                         note: adapterNote, noteColor: adapterNoteColor)
+                }
+                if let eff = eff {
+                    efficiencyRow(eff, power: p)
                 }
             }
+        }
+    }
+
+    private func efficiencyRow(_ eff: PowerEfficiency, power p: PowerStatus) -> some View {
+        let zColor = zoneColor(eff.zone)
+        let maxW = Double(p.adapterMaxWatts ?? 96)
+        let summary: String
+        if eff.live, let wh = eff.whPer1kTokens, let tpw = eff.tokensPerWatt {
+            summary = String(format: "%.2f Wh/1k · %.2f tok/W", wh, tpw)
+        } else if store.snap.model.activeRequests > 0 {
+            summary = "Prefilling · \(fmtW(eff.systemWatts))"
+        } else if let g = p.governor, let preset = cruisePresetLabel(g.cruisePreset) {
+            summary = g.highPowerBurst ? "\(preset) · Burst ready" : preset
+        } else {
+            summary = eff.zoneDetail
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Text("Efficiency").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Pill(text: eff.zone, color: zColor, small: true)
+                Spacer(minLength: 4)
+                Text(summary)
+                    .font(.system(size: 11.5, weight: eff.live ? .semibold : .medium))
+                    .foregroundStyle(eff.live ? .primary : .secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            PowerBandBar(watts: eff.systemWatts, maxWatts: max(maxW, 96), color: zColor)
+            HStack(spacing: 8) {
+                Text("Eco <55 W").foregroundStyle(.tertiary)
+                Spacer()
+                Text("Cruise 55–74 W").foregroundStyle(eff.zone == "Cruise" ? Color.teal : Color.secondary)
+                Spacer()
+                if let g = p.governor, let preset = cruisePresetLabel(g.cruisePreset), eff.live {
+                    Text(g.highPowerBurst ? "\(preset) · Burst" : preset).foregroundStyle(.tertiary)
+                } else {
+                    Text("\(Int(maxW)) W max").foregroundStyle(.tertiary)
+                }
+            }
+            .font(.system(size: 9.5, weight: .medium))
+            .monospacedDigit()
+        }
+        .help("Live whole-Mac wattage (AppleSMC PSTR) and token energy efficiency (Wh per 1,000 tokens). Shaded band marks the 55–74 W long-haul cruise window.")
+    }
+
+    private func zoneColor(_ zone: String) -> Color {
+        switch zone {
+        case "Eco": return .green
+        case "Cruise": return .teal
+        case "Auto": return .blue
+        case "Burst": return .orange
+        default: return .secondary
         }
     }
 

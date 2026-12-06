@@ -117,6 +117,34 @@ struct Meter: View {
     }
 }
 
+/// Power-band gauge with a shaded 55–74 W long-haul cruise window.
+struct PowerBandBar: View {
+    let watts: Double
+    let maxWatts: Double
+    let color: Color
+
+    var body: some View {
+        let ceiling = max(maxWatts, 94)
+        let fillFrac = min(max(watts / ceiling, 0), 1)
+        let cruiseStart = min(max(55.0 / ceiling, 0), 1)
+        let cruiseEnd = min(max(74.0 / ceiling, cruiseStart), 1)
+        return GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Rectangle()
+                    .fill(Color.teal.opacity(0.28))
+                    .frame(width: max(2, g.size.width * (cruiseEnd - cruiseStart)))
+                    .offset(x: g.size.width * cruiseStart)
+                Capsule()
+                    .fill(color)
+                    .frame(width: max(5, g.size.width * fillFrac))
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 6)
+    }
+}
+
 /// Several coloured segments in one thin bar (e.g. Jarvis / other apps / free memory).
 struct StackedBar: View {
     let parts: [(Double, Color)]

@@ -142,6 +142,20 @@ h2 span { color: var(--subtle); letter-spacing: 0; text-transform: none; text-al
 .tile small { display: block; color: var(--muted); font-size: .7rem; min-height: .85rem; }
 .tile small.live { color: var(--blue); font-weight: 600; }
 .tile small.live::before { content: "• "; }
+.tile small.warn { color: var(--orange); font-weight: 600; }
+.tile small.ok { color: var(--green); font-weight: 600; }
+.eff_head { align-items: center; }
+.eff_left { display: inline-flex; align-items: center; gap: .36rem; }
+.eff_zone { font-size: .68rem; padding: .12rem .42rem; }
+.eff_zone[data-zone="Eco"] { color: var(--green); background: color-mix(in srgb, var(--green) 16%, transparent); }
+.eff_zone[data-zone="Cruise"] { color: var(--teal); background: color-mix(in srgb, var(--teal) 18%, transparent); }
+.eff_zone[data-zone="Auto"] { color: var(--blue); background: color-mix(in srgb, var(--blue) 16%, transparent); }
+.eff_zone[data-zone="Burst"] { color: var(--orange); background: color-mix(in srgb, var(--orange) 18%, transparent); }
+.power_band_meter { position: relative; }
+.power_band_meter .cruise_band { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--teal) 30%, transparent); pointer-events: none; }
+.power_band_meter span { position: relative; z-index: 1; }
+.eff_scale { font-size: .68rem; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.eff_scale .active_band { color: var(--teal); font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; column-gap: .6rem; row-gap: .18rem; color: var(--muted); font-size: .72rem; }
 .dot::before { margin-right: .22rem; color: var(--dot, var(--subtle)); }
 .legend .assistant { --dot: var(--blue); }

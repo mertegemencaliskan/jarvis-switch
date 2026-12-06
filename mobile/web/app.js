@@ -188,10 +188,22 @@ function renderModel(sample) {
   ]);
 }
 
-function renderPower(power) {
+function presetLabel(preset) {
+  if (preset === "eco") return "Eco";
+  if (preset === "cruise_60w") return "Cruise 60W";
+  if (preset === "cruise_70w") return "Cruise 70W";
+  if (preset === "auto") return "Auto";
+  return "";
+}
+
+function renderPower(power, model) {
   $("power_section").hidden = !power;
   if (!power) return;
-  const { batteryPercent, powerMode, externalConnected, isCharging, cpuWatts, gpuWatts, adapterWatts, adapterMaxWatts } = power;
+  const {
+    batteryPercent, powerMode, externalConnected, isCharging,
+    systemWatts, socWatts, cpuWatts, gpuWatts, adapterWatts, adapterMaxWatts,
+    batteryWatts, governor, efficiency,
+  } = power;
   const hasBattery = Number.isFinite(batteryPercent) && batteryPercent >= 0 && batteryPercent <= 100;
   const hasMode = Boolean(powerMode && powerMode !== "—");
   $("power_battery").hidden = !hasBattery;
@@ -205,13 +217,70 @@ function renderPower(power) {
     meter("battery_meter", batteryPercent / 100, batteryPercent <= 10 ? "--red" : batteryPercent <= 20 ? "--orange" : "--green");
   }
 
-  const watts = (value) => Number.isFinite(value) ? value.toFixed(1) + " W" : "—";
-  text("cpu_power", watts(cpuWatts));
+  const watts = (value) => Number.isFinite(value) ? (value >= 10 ? value.toFixed(0) : value.toFixed(1)) + " W" : "—";
+  const hasSys = Number.isFinite(systemWatts);
+  text("system_power_label", hasSys ? "System" : "CPU");
+  text("system_power", watts(hasSys ? systemWatts : cpuWatts));
+  const sysNote = $("system_power_note");
+  if (hasSys) {
+    text("system_power_note", Number.isFinite(socWatts) ? "SoC " + watts(socWatts) : "live");
+    sysNote.className = "live";
+  } else {
+    text("system_power_note", Number.isFinite(cpuWatts) ? "live" : "");
+    sysNote.className = Number.isFinite(cpuWatts) ? "live" : "";
+  }
+
   text("gpu_power", watts(gpuWatts));
+  const gpuNote = $("gpu_power_note");
+  text("gpu_power_note", Number.isFinite(gpuWatts) ? "live" : "");
+  gpuNote.className = Number.isFinite(gpuWatts) ? "live" : "";
+
   text("adapter_power", externalConnected ? watts(adapterWatts) : "Unplugged");
-  const hasRating = externalConnected && Number.isFinite(adapterMaxWatts);
-  $("adapter_rating").hidden = !hasRating;
-  text("adapter_rating", hasRating ? adapterMaxWatts + " W max" : "");
+  const ratingEl = $("adapter_rating");
+  ratingEl.className = "";
+  if (externalConnected) {
+    if (Number.isFinite(batteryWatts) && batteryWatts < -2.0) {
+      text("adapter_rating", "−" + watts(Math.abs(batteryWatts)) + " batt");
+      ratingEl.className = "warn";
+    } else if (isCharging && Number.isFinite(batteryWatts) && batteryWatts > 2.0) {
+      text("adapter_rating", "+" + watts(batteryWatts) + " chg");
+      ratingEl.className = "ok";
+    } else {
+      text("adapter_rating", Number.isFinite(adapterMaxWatts) ? adapterMaxWatts + " W max" : "");
+    }
+  } else {
+    text("adapter_rating", Number.isFinite(batteryWatts) ? watts(Math.abs(batteryWatts)) + " draw" : "on battery");
+  }
+
+  const effSec = $("efficiency_section");
+  if (!efficiency || !Number.isFinite(efficiency.systemWatts)) {
+    effSec.hidden = true;
+    return;
+  }
+  effSec.hidden = false;
+  const zone = efficiency.zone || "Idle";
+  const zoneEl = $("eff_zone");
+  text("eff_zone", zone);
+  zoneEl.dataset.zone = zone;
+  const preset = presetLabel(governor?.cruisePreset);
+  let summary = efficiency.zoneDetail || "";
+  if (efficiency.live && Number.isFinite(efficiency.whPer1kTokens) && Number.isFinite(efficiency.tokensPerWatt)) {
+    summary = efficiency.whPer1kTokens.toFixed(2) + " Wh/1k · " + efficiency.tokensPerWatt.toFixed(2) + " tok/W";
+  } else if ((model?.activeRequests || 0) > 0) {
+    summary = "Prefilling · " + watts(efficiency.systemWatts);
+  } else if (preset) {
+    summary = governor?.highPowerBurst ? preset + " · Burst ready" : preset;
+  }
+  text("eff_summary", summary);
+
+  const ceiling = Math.max(Number.isFinite(adapterMaxWatts) ? adapterMaxWatts : 96, 94);
+  const band = $("eff_cruise_band");
+  band.style.left = ((55 / ceiling) * 100).toFixed(1) + "%";
+  band.style.width = (((74 - 55) / ceiling) * 100).toFixed(1) + "%";
+  const zoneColor = zone === "Eco" ? "--green" : zone === "Cruise" ? "--teal" : zone === "Auto" ? "--blue" : zone === "Burst" ? "--orange" : "--subtle";
+  meter("eff_meter", efficiency.systemWatts / ceiling, zoneColor);
+  $("eff_cruise_label").className = zone === "Cruise" ? "active_band" : "";
+  text("eff_max_label", efficiency.live && preset ? (governor?.highPowerBurst ? preset + " · Burst" : preset) : Math.round(ceiling) + " W max");
 }
 
 function recurrence(job, timezone) {
@@ -312,7 +381,7 @@ function render(sample) {
   renderActivity(sample);
   renderContext(sample.context, gateway.live);
   renderModel(sample);
-  renderPower(sample.power);
+  renderPower(sample.power, sample.model);
   renderSchedule(sample);
   refreshLearning();
   text("freshness", "Live");

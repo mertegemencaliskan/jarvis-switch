@@ -48,8 +48,12 @@ func demoSnapshot() -> Snapshot {
                     contextTokens: 262_144, compactions: 1, updatedAt: now.addingTimeInterval(-600)),
     ]
     s.memory = SystemMemory(total: 51_539_607_552, used: 36.4e9)
-    s.power = PowerStatus(batteryPercent: 72, isCharging: false, externalConnected: true,
-                          powerMode: "Automatic", cpuWatts: 8.4, gpuWatts: 3.1, adapterWatts: 31, adapterMaxWatts: 96)
+    s.power = PowerStatus(batteryPercent: 86, isCharging: false, externalConnected: true,
+                          powerMode: "Automatic", cpuWatts: nil, gpuWatts: 34.2, adapterWatts: 60.6, adapterMaxWatts: 94,
+                          systemWatts: 60.6, socWatts: 44.3, thermalWatts: 50.8, batteryWatts: 0.0,
+                          telemetrySource: "smc",
+                          governor: PowerGovernorInfo(cruisePreset: "cruise_60w", cruiseTargetW: 61.0,
+                                                      backgroundDuty: 0.65, highPowerBurst: true, budgetMode: "normal"))
     s.learning = LearningStatus(windowHours: 24, totalRuns: 42, cleanPercent: 95, frictionRuns: 2, failedRuns: 0,
                                 evalPassed: 12, evalTotal: 12, lastCleanupDate: "2026-11-22", lastCleanupCount: 6,
                                 projectsTracked: 3)
@@ -164,7 +168,7 @@ struct HeroView: View {
                     .background(Color(nsColor: .windowBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                    .scaleEffect(0.59)
+                    .scaleEffect(0.54)
                     .frame(width: 220, height: 600)
                     .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
             }

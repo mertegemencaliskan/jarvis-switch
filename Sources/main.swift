@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             .sink { [weak self] _ in DispatchQueue.main.async { self?.updateButton() } }
             .store(in: &watchers)
         // Power reads on its own 1 Hz background timer while the panel is open; publish into the snapshot.
+        PowerMonitor.shared.configure(metricsDir: store.resolved.metricsDir)
         PowerMonitor.shared.$status
             .receive(on: RunLoop.main)
             .sink { [weak store] p in store?.updatePower(p) }
@@ -63,8 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    // Poll power only while the panel is open: it costs a pmset, two SMC opens and an IOReport sample per second.
+    // Poll power only while the panel is open: it costs a pmset, one SMC open and an IOReport sample per second.
     func popoverWillShow(_ notification: Notification) {
+        PowerMonitor.shared.configure(metricsDir: store.resolved.metricsDir)
         PowerMonitor.shared.start()
     }
 

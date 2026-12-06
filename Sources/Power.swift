@@ -4,6 +4,14 @@ import Foundation
 import IOKit
 import IOKit.ps
 
+struct PowerGovernorInfo: Equatable {
+    var cruisePreset: String?
+    var cruiseTargetW: Double?
+    var backgroundDuty: Double?
+    var highPowerBurst: Bool
+    var budgetMode: String?
+}
+
 struct PowerStatus: Equatable {
     var batteryPercent: Int
     var isCharging: Bool
@@ -13,6 +21,103 @@ struct PowerStatus: Equatable {
     var gpuWatts: Double?
     var adapterWatts: Double?
     var adapterMaxWatts: Int?
+    var systemWatts: Double? = nil
+    var socWatts: Double? = nil
+    var thermalWatts: Double? = nil
+    var batteryWatts: Double? = nil
+    var telemetrySource: String? = nil
+    var governor: PowerGovernorInfo? = nil
+}
+
+struct PowerEfficiency: Equatable {
+    var systemWatts: Double
+    var tokensPerSecond: Double?
+    var whPer1kTokens: Double?
+    var tokensPerWatt: Double?
+    var live: Bool
+    var zone: String
+    var zoneDetail: String
+}
+
+func cruisePresetLabel(_ preset: String?) -> String? {
+    switch preset {
+    case "eco": return "Eco"
+    case "cruise_60w": return "Cruise 60W"
+    case "cruise_70w": return "Cruise 70W"
+    case "auto": return "Auto"
+    default: return nil
+    }
+}
+
+/// Live wall-to-token efficiency and power operating zone.
+/// Never divides idle wattage by historical decode speed: Wh/1k and tok/W are only populated during live decode.
+func computeEfficiency(power: PowerStatus, model: ModelStatus, liveSpeed: Double?) -> PowerEfficiency? {
+    let watts: Double?
+    if let sys = power.systemWatts {
+        watts = sys
+    } else if power.externalConnected, !power.isCharging, let ad = power.adapterWatts {
+        watts = ad
+    } else if let g = power.gpuWatts {
+        watts = (power.cpuWatts ?? 0) + g
+    } else {
+        watts = nil
+    }
+    guard let w = watts, w.isFinite, w >= 0 else { return nil }
+
+    let active = model.activeRequests > 0 || (liveSpeed ?? 0) > 0.5
+    let zone: String
+    let detail: String
+    if power.externalConnected, let bw = power.batteryWatts, bw < -2.5 {
+        zone = "Burst"
+        detail = "Battery assist"
+    } else if power.powerMode == "High Power", (active || w >= 75) {
+        zone = "Burst"
+        detail = "High Power"
+    } else if !active, w < 24 {
+        zone = "Idle"
+        detail = "< 24 W"
+    } else if w < 55 {
+        zone = "Eco"
+        detail = "< 55 W"
+    } else if w <= 74.5 {
+        zone = "Cruise"
+        detail = "55–74 W"
+    } else if w <= 88 {
+        zone = "Auto"
+        detail = "75–88 W"
+    } else {
+        zone = "Burst"
+        detail = "> 88 W"
+    }
+
+    if let tps = liveSpeed, tps.isFinite, tps > 0.5, w > 1.0 {
+        let whPer1k = (w / tps) * (1000.0 / 3600.0)
+        let tokPerW = tps / w
+        return PowerEfficiency(systemWatts: w, tokensPerSecond: tps,
+                               whPer1kTokens: whPer1k, tokensPerWatt: tokPerW,
+                               live: true, zone: zone, zoneDetail: detail)
+    }
+    return PowerEfficiency(systemWatts: w, tokensPerSecond: nil,
+                           whPer1kTokens: nil, tokensPerWatt: nil,
+                           live: false, zone: zone, zoneDetail: detail)
+}
+
+func readPowerGovernor(metricsDir: String?) -> PowerGovernorInfo? {
+    guard let dir = metricsDir, !dir.isEmpty else { return nil }
+    let path = (dir as NSString).appendingPathComponent("locks/power_budget.json")
+    guard let data = FileManager.default.contents(atPath: path),
+          let obj = parseJSON(data) as? [String: Any] else { return nil }
+    if let observed = num(obj["observed_at"]), Date().timeIntervalSince1970 - observed > 180 {
+        return nil
+    }
+    let preset = obj["cruise_preset"] as? String
+    let targetW = num(obj["cruise_target_w"])
+    let duty = num(obj["background_duty"])
+    let burst = (obj["high_power_burst"] as? Bool) ?? false
+    let mode = obj["mode"] as? String
+    guard preset != nil || mode != nil else { return nil }
+    return PowerGovernorInfo(cruisePreset: preset, cruiseTargetW: targetW,
+                             backgroundDuty: duty, highPowerBurst: burst, budgetMode: mode)
 }
 
 private struct BatteryReading {
@@ -59,62 +164,143 @@ private func wattsInRange(_ value: Double?) -> Double? {
     return value
 }
 
-// AppleSMC's user client uses an 80-byte packet. Decode only the four bytes
-// of PDTR after both calls return the expected packet and key length.
-private func adapterSMCWatts() -> Double? {
+private func signedWattsInRange(_ value: Double?) -> Double? {
+    guard let value, value.isFinite, (-300...300).contains(value) else { return nil }
+    return value
+}
+
+private struct SMCPowerReading {
+    var systemWatts: Double?    // PSTR: total system power draw
+    var adapterWatts: Double?   // PDTR: DC-In adapter delivery
+    var socWatts: Double?       // PHPC: SoC package power
+    var thermalWatts: Double?   // PTHS: thermal subsystem power
+    var anyWorked: Bool { systemWatts != nil || adapterWatts != nil || socWatts != nil }
+}
+
+// AppleSMC's user client uses an 80-byte SMCKeyData_t packet on Apple Silicon.
+// Layout: key(0..3), vers(4..9), pad(10..11), pLimitData(12..27), keyInfo.dataSize(28..31),
+// result(40), status(41), data8/command(42), bytes(48..79).
+private func readSMCPower() -> SMCPowerReading {
     let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
-    guard service != 0 else { return nil }
+    guard service != 0 else { return SMCPowerReading() }
     defer { IOObjectRelease(service) }
     var connection: io_connect_t = 0
-    guard IOServiceOpen(service, mach_task_self_, 0, &connection) == kIOReturnSuccess else { return nil }
+    guard IOServiceOpen(service, mach_task_self_, 0, &connection) == kIOReturnSuccess else { return SMCPowerReading() }
     defer { IOServiceClose(connection) }
 
     let size = 80
+    let keyInfoSizeOffset = 28
     let resultOffset = 40
     let commandOffset = 42
     let bytesOffset = 48
-    let keyInfoSizeOffset = 26
-    var input = [UInt8](repeating: 0, count: size)
-    var output = input
-    func putWord(_ value: UInt32, at offset: Int) {
-        withUnsafeBytes(of: value.littleEndian) { input.replaceSubrange(offset..<(offset + 4), with: $0) }
-    }
-    func call(_ operation: UInt8) -> Bool {
-        input[commandOffset] = operation
-        var count = size
-        let status = input.withUnsafeBytes { request in
-            output.withUnsafeMutableBytes { reply in
-                IOConnectCallStructMethod(connection, 2, request.baseAddress, size, reply.baseAddress, &count)
-            }
+
+    func readFloatKey(_ fourCC: UInt32) -> Double? {
+        var input = [UInt8](repeating: 0, count: size)
+        var output = input
+        func putWord(_ value: UInt32, at offset: Int) {
+            withUnsafeBytes(of: value.littleEndian) { input.replaceSubrange(offset..<(offset + 4), with: $0) }
         }
-        return status == kIOReturnSuccess && count == size && output[resultOffset] == 0
+        func call(_ operation: UInt8) -> Bool {
+            input[commandOffset] = operation
+            var count = size
+            let status = input.withUnsafeBytes { request in
+                output.withUnsafeMutableBytes { reply in
+                    IOConnectCallStructMethod(connection, 2, request.baseAddress, size, reply.baseAddress, &count)
+                }
+            }
+            return status == kIOReturnSuccess && count == size && output[resultOffset] == 0
+        }
+        putWord(fourCC, at: 0)
+        guard call(9), output[keyInfoSizeOffset..<(keyInfoSizeOffset + 4)].elementsEqual([4, 0, 0, 0]) else { return nil }
+        putWord(4, at: keyInfoSizeOffset)
+        guard call(5) else { return nil }
+        let bits = output[bytesOffset..<(bytesOffset + 4)].enumerated().reduce(UInt32(0)) {
+            $0 | (UInt32($1.element) << (8 * $1.offset))
+        }
+        let watts = Double(Float(bitPattern: bits))
+        return wattsInRange(watts)
     }
 
-    putWord(0x50445452, at: 0)
-    guard call(9), output[keyInfoSizeOffset..<(keyInfoSizeOffset + 4)].elementsEqual([4, 0, 0, 0]) else { return nil }
-    putWord(4, at: keyInfoSizeOffset)
-    guard call(5) else { return nil }
-    let bits = output[bytesOffset..<(bytesOffset + 4)].enumerated().reduce(UInt32(0)) {
-        $0 | (UInt32($1.element) << (8 * $1.offset))
-    }
-    let watts = Double(Float(bitPattern: bits))
-    return watts > 0 ? wattsInRange(watts) : nil
+    var out = SMCPowerReading()
+    out.systemWatts = readFloatKey(0x50535452)   // PSTR
+    out.adapterWatts = readFloatKey(0x50445452)  // PDTR
+    out.socWatts = readFloatKey(0x50485043)      // PHPC
+    out.thermalWatts = readFloatKey(0x50544853)  // PTHS
+    return out
 }
 
-private func readAdapter(trySMC: Bool) -> (watts: Double?, rating: Int?, smcWorked: Bool) {
+private struct TelemetryReading {
+    var systemWatts: Double?
+    var socWatts: Double?
+    var thermalWatts: Double?
+    var adapterWatts: Double?
+    var adapterMaxWatts: Int?
+    var batteryWatts: Double?
+    var source: String?
+    var smcWorked = false
+}
+
+private func readTelemetry(external: Bool, trySMC: Bool) -> TelemetryReading {
+    let smc = trySMC ? readSMCPower() : SMCPowerReading()
+    var out = TelemetryReading(
+        systemWatts: smc.systemWatts,
+        socWatts: smc.socWatts,
+        thermalWatts: smc.thermalWatts,
+        adapterWatts: external ? smc.adapterWatts : nil,
+        adapterMaxWatts: nil,
+        batteryWatts: nil,
+        source: smc.anyWorked ? "smc" : nil,
+        smcWorked: smc.anyWorked
+    )
+
+    var regSystemW: Double?
+    var regAdapterW: Double?
+    var regBatteryW: Double?
+
     let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
-    let smc = trySMC ? adapterSMCWatts() : nil
-    guard service != 0 else { return (smc, nil, smc != nil) }
-    defer { IOObjectRelease(service) }
-    var registry: Unmanaged<CFMutableDictionary>?
-    guard IORegistryEntryCreateCFProperties(service, &registry, kCFAllocatorDefault, 0) == kIOReturnSuccess,
-          let properties = registry?.takeRetainedValue() as? [String: Any] else { return (smc, nil, smc != nil) }
-    let adapter = properties["AdapterDetails"] as? [String: Any]
-    let maximum = num(adapter?["Watts"]).flatMap { (1...300).contains($0) ? Int($0) : nil }
-    let power = properties["PowerTelemetryData"] as? [String: Any]
-    let battery = properties["BatteryData"] as? [String: Any]
-    let input = num(power?["SystemPowerIn"] ?? battery?["SystemPowerIn"]).map { $0 / 1000 }
-    return (smc ?? wattsInRange(input), maximum, smc != nil)
+    if service != 0 {
+        defer { IOObjectRelease(service) }
+        var registry: Unmanaged<CFMutableDictionary>?
+        if IORegistryEntryCreateCFProperties(service, &registry, kCFAllocatorDefault, 0) == kIOReturnSuccess,
+           let properties = registry?.takeRetainedValue() as? [String: Any] {
+            let adapter = properties["AdapterDetails"] as? [String: Any]
+            out.adapterMaxWatts = num(adapter?["Watts"]).flatMap { (1...300).contains($0) ? Int($0) : nil }
+            let power = properties["PowerTelemetryData"] as? [String: Any]
+            let battery = properties["BatteryData"] as? [String: Any]
+            regAdapterW = wattsInRange(num(power?["SystemPowerIn"] ?? battery?["SystemPowerIn"]).map { $0 / 1000 })
+            regSystemW = wattsInRange(num(power?["SystemLoad"] ?? battery?["SystemLoad"]).map { $0 / 1000 })
+            if let bp = num(power?["BatteryPower"]) {
+                regBatteryW = signedWattsInRange(bp / 1000)
+            } else if let amp = num(properties["InstantAmperage"]), let mv = num(properties["Voltage"]) {
+                // InstantAmperage is signed mA (represented as UInt64 bits when negative on some macOS builds).
+                let signedAmp = amp > 1e15 ? Double(Int64(bitPattern: UInt64(amp))) : amp
+                regBatteryW = signedWattsInRange(signedAmp * mv / 1_000_000)
+            }
+        }
+    }
+
+    if out.systemWatts == nil { out.systemWatts = regSystemW }
+    if external, out.adapterWatts == nil { out.adapterWatts = regAdapterW }
+    if out.source == nil, (out.systemWatts != nil || out.adapterWatts != nil) { out.source = "iokit" }
+
+    // Instantaneous battery net power: on AC, AppleSmartBattery PowerTelemetryData lags 15-30s behind
+    // sudden bursts. Whenever live SMC System exceeds Adapter near the adapter's continuous ceiling
+    // (>= 80% of rated adapter watts, ignoring brief 1s USB-C PD step-ramp transients at low power),
+    // compute instantaneous battery assist directly from PDTR - PSTR.
+    if external {
+        let acFloor = Double(out.adapterMaxWatts ?? 94) * 0.80
+        if let sys = smc.systemWatts, let ad = smc.adapterWatts, sys >= acFloor, sys > ad + 2.5 {
+            out.batteryWatts = signedWattsInRange(ad - sys)
+        } else if let rb = regBatteryW {
+            out.batteryWatts = rb
+        } else if let sys = smc.systemWatts, let ad = smc.adapterWatts {
+            out.batteryWatts = signedWattsInRange(ad - sys)
+        }
+    } else {
+        out.batteryWatts = smc.systemWatts.map { -$0 } ?? regBatteryW
+    }
+
+    return out
 }
 
 private struct EnergyAPI {
@@ -207,16 +393,31 @@ private final class EnergySampler {
     }
 }
 
-private func powerStatus(_ reading: BatteryReading, mode: String, trySMC: Bool) -> (PowerStatus, Bool) {
-    let adapter = reading.external ? readAdapter(trySMC: trySMC) : (nil, nil, false)
-    return (PowerStatus(batteryPercent: reading.percent, isCharging: reading.charging,
-                        externalConnected: reading.external, powerMode: mode,
-                        cpuWatts: nil, gpuWatts: nil, adapterWatts: adapter.0, adapterMaxWatts: adapter.1), adapter.2)
+private func powerStatus(_ reading: BatteryReading, mode: String, trySMC: Bool, metricsDir: String?) -> (PowerStatus, Bool) {
+    let tel = readTelemetry(external: reading.external, trySMC: trySMC)
+    let gov = readPowerGovernor(metricsDir: metricsDir)
+    let status = PowerStatus(
+        batteryPercent: reading.percent,
+        isCharging: reading.charging,
+        externalConnected: reading.external,
+        powerMode: mode,
+        cpuWatts: nil,
+        gpuWatts: nil,
+        adapterWatts: tel.adapterWatts,
+        adapterMaxWatts: tel.adapterMaxWatts,
+        systemWatts: tel.systemWatts,
+        socWatts: tel.socWatts,
+        thermalWatts: tel.thermalWatts,
+        batteryWatts: tel.batteryWatts,
+        telemetrySource: tel.source,
+        governor: gov
+    )
+    return (status, tel.smcWorked)
 }
 
-func samplePowerOnce() -> PowerStatus? {
+func samplePowerOnce(metricsDir: String? = nil) -> PowerStatus? {
     guard let battery = readBattery() else { return nil }
-    var (status, _) = powerStatus(battery, mode: powerMode(), trySMC: true)
+    var (status, _) = powerStatus(battery, mode: powerMode(), trySMC: true, metricsDir: metricsDir)
     if let energy = EnergySampler() {
         _ = energy.sample()
         Thread.sleep(forTimeInterval: 1)
@@ -230,6 +431,7 @@ final class PowerSampler {
     private let modeQueue = DispatchQueue(label: "jarvis-switch.power-mode", qos: .utility)
     private let sampleLock = NSLock()
     private let onChange: ((PowerStatus?) -> Void)?
+    private var metricsDir: String?
     private var sample: (status: PowerStatus, at: TimeInterval)?
     private var wakeObserver: NSObjectProtocol?
     private var timer: DispatchSourceTimer?
@@ -241,12 +443,17 @@ final class PowerSampler {
     private var modePending = false
     private var external: Bool?
 
-    init(onChange: ((PowerStatus?) -> Void)? = nil) {
+    init(metricsDir: String? = nil, onChange: ((PowerStatus?) -> Void)? = nil) {
+        self.metricsDir = metricsDir
         self.onChange = onChange
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
             self.queue.async { self.reset() }
         }
+    }
+
+    func setMetricsDir(_ dir: String?) {
+        queue.async { [self] in self.metricsDir = dir }
     }
 
     deinit {
@@ -302,8 +509,8 @@ final class PowerSampler {
 
         let trySMC = smcFailures < 3
         let currentMode = mode ?? (ProcessInfo.processInfo.isLowPowerModeEnabled ? "Low Power" : "—")
-        var (status, smcWorked) = powerStatus(battery, mode: currentMode, trySMC: trySMC)
-        if battery.external && trySMC { smcFailures = smcWorked ? 0 : smcFailures + 1 }
+        var (status, smcWorked) = powerStatus(battery, mode: currentMode, trySMC: trySMC, metricsDir: metricsDir)
+        if trySMC { smcFailures = smcWorked ? 0 : smcFailures + 1 }
 
         if energyFailures < 3 {
             if energy == nil { energy = EnergySampler() }
@@ -355,6 +562,7 @@ final class PowerMonitor: ObservableObject {
 
     private init() {}
 
+    func configure(metricsDir: String?) { sampler.setMetricsDir(metricsDir) }
     func start() { sampler.start() }
     func stop() { sampler.stop() }
 }
