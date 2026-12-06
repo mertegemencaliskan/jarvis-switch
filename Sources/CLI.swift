@@ -88,11 +88,18 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     if let v = m.memoryPeak { model["peakMemoryBytes"] = Int(v) }
     if let v = m.memoryPressure { model["memoryPressure"] = v }
     if let v = m.decodeTokensPerSecond { model["decodeTokensPerSecond"] = (v * 10).rounded() / 10 }
+    if let v = m.prefillTokensPerSecond { model["prefillTokensPerSecond"] = (v * 10).rounded() / 10 }
     if let v = m.ttftSeconds { model["timeToFirstTokenSeconds"] = (v * 100).rounded() / 100 }
     if let v = m.cacheHitRate { model["promptCacheHitRate"] = (v * 1000).rounded() / 1000 }
     if let v = m.speculative { model["speculativeDecoding"] = v }
     if m.weightsReleased { model["weightsReleased"] = true }
     if let live = s.liveTokensPerSecond { model["liveTokensPerSecond"] = (live * 10).rounded() / 10 }
+    if !m.requests.isEmpty {
+        model["requests"] = m.requests.map { r in
+            ["id": r.id, "phase": r.phase, "promptTokens": Int(r.promptTokens),
+             "promptProcessed": Int(r.promptProcessed), "generatedTokens": Int(r.generatedTokens)]
+        }
+    }
     if let f = m.processFootprint { model["processMemoryBytes"] = Int(f) }
     out["model"] = model
 

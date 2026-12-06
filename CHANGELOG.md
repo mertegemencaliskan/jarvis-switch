@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.7 (2026-12-06)
+
+- **Non-blocking 1 Hz telemetry:** decoupled fast 1 Hz model/context/tokens/memory/SQLite-activity polling (`fastQueue`) from slow background checks (`openclaw` CLI, readiness, learning, GitHub updates on `slowQueue`) so live tokens writing, tok/s, context window, and power metrics never freeze during 30 s job refreshes.
+- **Immediate live tok/s & prefill telemetry:** reads Splash's authoritative `metrics.decode_tokens_per_second`, `metrics.current_decode_batch.tokens_per_second` (instant speed on second #1 of decode), and `metrics.current_prefill_batch.tokens_per_second` (shown live in both macOS popover and iOS companion), plus multi-lane write counts.
+- **1 Hz macOS power mode polling & instant popover resume:** polls `pmset` power mode at 1 Hz alongside AppleSMC watts without wiping the power card on popover close.
+
 ## 0.5.6 (2026-12-06)
 - **Eliminated post-burst stale discharge readings:** cleared 15–30 s lagging negative `AppleSmartBattery` `BatteryPower` values whenever live AppleSMC confirms the Mac has dropped below the adapter ceiling and DC-in (`PDTR`) covers whole-Mac draw (`PSTR`), preventing false `Burst (Battery assist)` readouts at idle/cruise wattages.
 

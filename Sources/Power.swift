@@ -473,9 +473,12 @@ final class PowerSampler {
     func start() {
         queue.async { [self] in
             guard timer == nil else { return }
-            reset()
+            energy = nil
+            energyFailures = 0
+            smcFailures = 0
+            modeTime = .distantPast
             let next = DispatchSource.makeTimerSource(queue: queue)
-            next.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(120))
+            next.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(50))
             next.setEventHandler { [weak self] in self?.tick() }
             timer = next
             next.resume()
@@ -486,7 +489,7 @@ final class PowerSampler {
         queue.async { [self] in
             timer?.cancel()
             timer = nil
-            reset()
+            energy = nil
         }
     }
 
@@ -531,7 +534,7 @@ final class PowerSampler {
     }
 
     private func refreshMode(at time: Date) {
-        guard !modePending, time.timeIntervalSince(modeTime) >= 2 else { return }
+        guard !modePending, time.timeIntervalSince(modeTime) >= 0.9 else { return }
         modeTime = time
         modePending = true
         modeQueue.async { [self] in

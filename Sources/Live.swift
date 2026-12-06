@@ -18,6 +18,72 @@ struct SessionInfo {
     var thinking: String? = nil    // effort: off, minimal, low, medium, high, xhigh
 }
 
+/// Direct local SQLite paths derived from openclaw.json so 1 Hz polling never blocks on CLI discovery.
+func defaultSessionStorePath(openclawConfig: String?) -> String? {
+    guard let cfg = openclawConfig else { return nil }
+    let base = (cfg as NSString).deletingLastPathComponent
+    for rel in ["openclaw_state/agents/main/agent/openclaw-agent.sqlite", "agents/main/agent/openclaw-agent.sqlite"] {
+        let p = (base as NSString).appendingPathComponent(rel)
+        if FileManager.default.fileExists(atPath: p) { return p }
+    }
+    return nil
+}
+
+func defaultCronDBPath(openclawConfig: String?) -> String? {
+    guard let cfg = openclawConfig else { return nil }
+    let base = (cfg as NSString).deletingLastPathComponent
+    for rel in ["openclaw_state/state/openclaw.sqlite", "state/openclaw.sqlite"] {
+        let p = (base as NSString).appendingPathComponent(rel)
+        if FileManager.default.fileExists(atPath: p) { return p }
+    }
+    return nil
+}
+
+/// Fast (<2 ms) read-only SQLite activity probe so 1 Hz menu-bar updates never wait on `openclaw cron list`.
+func probeActivitySQLite(_ path: String) -> ActivityStatus? {
+    var db: OpaquePointer?
+    let url = URL(fileURLWithPath: path).absoluteString + "?mode=ro"
+    defer { sqlite3_close(db) }
+    guard sqlite3_open_v2(url, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { return nil }
+    sqlite3_busy_timeout(db, 100)
+    var stmt: OpaquePointer?
+    defer { sqlite3_finalize(stmt) }
+    let sql = """
+        SELECT name, enabled,
+               json_extract(state_json, '$.nextRunAtMs'),
+               json_extract(state_json, '$.runningAtMs'),
+               coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus'))
+        FROM cron_jobs
+        WHERE store_key = ?
+        """
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+    let stateDir = URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent()
+    let key = stateDir.appendingPathComponent("cron/jobs.json").path
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    guard sqlite3_bind_text(stmt, 1, key, -1, transient) == SQLITE_OK else { return nil }
+
+    var a = ActivityStatus()
+    var result = sqlite3_step(stmt)
+    while result == SQLITE_ROW {
+        let name = sqlite3_column_text(stmt, 0).map { String(cString: $0) } ?? "job"
+        let enabled = sqlite3_column_int(stmt, 1) != 0
+        let nextMs = sqlite3_column_int64(stmt, 2)
+        let runMs = sqlite3_column_int64(stmt, 3)
+        let last = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
+        a.jobs.append(Job(
+            name: name,
+            runningSince: runMs > 0 ? Date(timeIntervalSince1970: Double(runMs) / 1000) : nil,
+            nextRun: nextMs > 0 ? Date(timeIntervalSince1970: Double(nextMs) / 1000) : nil,
+            lastFailed: last == "error" || last == "failed",
+            enabled: enabled
+        ))
+        result = sqlite3_step(stmt)
+    }
+    guard result == SQLITE_DONE else { return nil }
+    a.known = true
+    return a
+}
+
 /// Where OpenClaw keeps the agent's session store. Asked once from `openclaw sessions --json` (its "path"),
 /// so it follows whatever state directory the user's OpenClaw runs with.
 func sessionStorePath(cli: String?, env: [String: String]) -> String? {
@@ -54,8 +120,12 @@ func readSessions(_ path: String, limit: Int = 30) -> [SessionInfo]? {
         if label.hasPrefix("Automation: ") { label = String(label.dropFirst("Automation: ".count)) }
         if label.isEmpty { label = key.hasSuffix(":main") ? "Main chat" : (key.split(separator: ":").dropFirst(2).first.map(String.init) ?? key) }
         let fresh = (j(entry, "totalTokensFresh") as? Bool) ?? true
+        let totalTok = num(j(entry, "totalTokens")) ?? {
+            if let inp = num(j(entry, "inputTokens")) { return inp + (num(j(entry, "outputTokens")) ?? 0) }
+            return nil
+        }()
         out.append(SessionInfo(key: key, label: label, running: running,
-                               totalTokens: fresh ? num(j(entry, "totalTokens")) : nil,
+                               totalTokens: fresh ? totalTok : nil,
                                contextTokens: num(j(entry, "contextTokens")),
                                compactions: Int(num(j(entry, "compactionCount")) ?? 0),
                                updatedAt: Date(timeIntervalSince1970: updated),
@@ -86,10 +156,20 @@ func contextNow(_ s: Snapshot, lastLive: [String: Double]) -> ContextNow? {
     if let key = target?.key, running != nil, tokens == nil { tokens = lastLive[key] }
     if let r = req {
         tokens = r.contextTokens
-        if r.phase == "prefill", r.promptTokens > 0 {
-            phase = "Reading prompt \(Int(min(100, r.promptProcessed / r.promptTokens * 100)))%"
+        let laneNote = s.model.requests.count > 1 ? " (\(s.model.requests.count) lanes)" : ""
+        if (r.phase == "prefill" || r.phase == "prefilling"), r.promptTokens > 0 {
+            let pct = Int(min(100, r.promptProcessed / r.promptTokens * 100))
+            if let pt = s.model.prefillTokensPerSecond, pt > 1 {
+                phase = "Reading prompt \(pct)% · \(Int(pt.rounded())) tok/s"
+            } else {
+                phase = "Reading prompt \(pct)%"
+            }
         } else {
-            phase = "Writing · \(formatInt(r.generatedTokens)) tokens"
+            let genTotal = s.model.requests
+                .filter { $0.phase == "decode" || $0.phase == "decoding" }
+                .reduce(0.0) { $0 + $1.generatedTokens }
+            let shown = genTotal > 0 ? genTotal : r.generatedTokens
+            phase = "Writing\(laneNote) · \(formatInt(shown)) tokens"
         }
     }
     return ContextNow(label: target?.label ?? "Model", tokens: tokens, window: window,

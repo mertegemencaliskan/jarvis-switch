@@ -267,7 +267,9 @@ function renderPower(power, model) {
   if (efficiency.live && Number.isFinite(efficiency.whPer1kTokens) && Number.isFinite(efficiency.tokensPerWatt)) {
     summary = efficiency.whPer1kTokens.toFixed(2) + " Wh/1k · " + efficiency.tokensPerWatt.toFixed(2) + " tok/W";
   } else if ((model?.activeRequests || 0) > 0) {
-    summary = "Prefilling · " + watts(efficiency.systemWatts);
+    summary = Number.isFinite(model?.prefillTokensPerSecond) && model.prefillTokensPerSecond > 1
+      ? "Prefilling · " + Math.round(model.prefillTokensPerSecond) + " tok/s · " + watts(efficiency.systemWatts)
+      : "Prefilling · " + watts(efficiency.systemWatts);
   } else if (preset) {
     summary = governor?.highPowerBurst ? preset + " · Burst ready" : preset;
   }

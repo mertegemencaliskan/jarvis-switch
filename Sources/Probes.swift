@@ -92,6 +92,8 @@ struct ModelStatus: Codable {
     var activeRequests = 0
     var ttftSeconds: Double?
     var decodeTokensPerSecond: Double?
+    var liveDecodeBatchTokensPerSecond: Double?
+    var prefillTokensPerSecond: Double?
     var cacheHitRate: Double?
     var speculative: Bool?
     var weightsReleased = false
@@ -229,7 +231,17 @@ private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String
     m.memoryPeak = num(j(o, "memory_actual", "peak_bytes"))
     m.memoryPressure = j(o, "memory_governor", "system_pressure") as? String ?? j(o, "memory_pressure") as? String
     m.ttftSeconds = num(j(o, "metrics", "ttft_ms", "p50")).map { $0 / 1000 }
-    if let itl = num(j(o, "metrics", "itl_ms", "p50")), itl > 0 { m.decodeTokensPerSecond = 1000 / itl }
+    if let d = num(j(o, "metrics", "decode_tokens_per_second")), d > 0 {
+        m.decodeTokensPerSecond = d
+    } else if let itl = num(j(o, "metrics", "itl_ms", "p50")), itl > 0 {
+        m.decodeTokensPerSecond = 1000 / itl
+    }
+    if (j(o, "metrics", "current_prefill_batch", "valid") as? Bool) == true,
+       let pt = num(j(o, "metrics", "current_prefill_batch", "tokens_per_second")), pt > 0 {
+        m.prefillTokensPerSecond = pt
+    } else if let pt = num(j(o, "metrics", "prefill_tokens_per_second")), pt > 0 {
+        m.prefillTokensPerSecond = pt
+    }
     m.cacheHitRate = num(j(o, "cache", "hit_rate"))
     m.weightsReleased = (j(o, "weights", "released") as? Bool) == true
     m.processFootprint = num(j(o, "memory_governor", "host_telemetry", "phys_footprint_bytes"))
@@ -237,6 +249,11 @@ private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String
         LiveRequest(id: Int(num(r["id"]) ?? 0), phase: (r["phase"] as? String) ?? "",
                     promptTokens: num(r["prompt_tokens"]) ?? 0, promptProcessed: num(r["prompt_processed"]) ?? 0,
                     generatedTokens: num(r["generated_tokens"]) ?? 0)
+    }
+    if m.requests.contains(where: { $0.phase == "decode" || $0.phase == "decoding" }),
+       (j(o, "metrics", "current_decode_batch", "valid") as? Bool) == true,
+       let cur = num(j(o, "metrics", "current_decode_batch", "tokens_per_second")), cur > 0 {
+        m.liveDecodeBatchTokensPerSecond = cur
     }
     if let id = m.modelID, let format = Quality.ggufWeightFormat(from: id) {
         m.weightFormat = format

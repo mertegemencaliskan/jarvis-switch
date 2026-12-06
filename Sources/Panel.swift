@@ -405,7 +405,11 @@ struct PanelView: View {
         if eff.live, let wh = eff.whPer1kTokens, let tpw = eff.tokensPerWatt {
             summary = String(format: "%.2f Wh/1k · %.2f tok/W", wh, tpw)
         } else if store.snap.model.activeRequests > 0 {
-            summary = "Prefilling · \(fmtW(eff.systemWatts))"
+            if let pt = store.snap.model.prefillTokensPerSecond, pt > 1 {
+                summary = "Prefilling · \(Int(pt.rounded())) tok/s · \(fmtW(eff.systemWatts))"
+            } else {
+                summary = "Prefilling · \(fmtW(eff.systemWatts))"
+            }
         } else if let g = p.governor, let preset = cruisePresetLabel(g.cruisePreset) {
             summary = g.highPowerBurst ? "\(preset) · Burst ready" : preset
         } else {

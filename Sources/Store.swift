@@ -82,23 +82,30 @@ func symbol(_ name: String, or fallback: String) -> String {
     NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil ? name : fallback
 }
 
-/// Generated tokens since the previous refresh, per second; smoothed a little so the number is readable.
+/// Generated tokens since the previous refresh, per second; snaps immediately on decode second #1.
 func liveSpeed(previous: Snapshot, current: Snapshot) -> Double? {
-    guard previous.model.modelID == current.model.modelID,
-          previous.active?.baseURL == current.active?.baseURL else { return nil }
+    let writingReqs = current.model.requests.filter { $0.phase == "decode" || $0.phase == "decoding" }
+    guard !writingReqs.isEmpty else { return nil }
+    let sameServer = previous.model.modelID == current.model.modelID
+        && previous.active?.baseURL == current.active?.baseURL
     let dt = current.updatedAt.timeIntervalSince(previous.updatedAt)
-    guard dt > 0.3, dt < 120 else { return nil }
-    let before = Dictionary(previous.model.requests.map { ($0.id, $0.generatedTokens) }, uniquingKeysWith: { a, _ in a })
-    var delta = 0.0
-    var writing = false
-    for r in current.model.requests where r.phase == "decode" {
-        writing = true
-        if let b = before[r.id] { delta += max(0, r.generatedTokens - b) } else { delta += r.generatedTokens }
+    if sameServer, dt > 0.25, dt < 120 {
+        let before = Dictionary(previous.model.requests.map { ($0.id, $0.generatedTokens) }, uniquingKeysWith: { a, _ in a })
+        var delta = 0.0
+        for r in writingReqs {
+            if let b = before[r.id] { delta += max(0, r.generatedTokens - b) } else { delta += r.generatedTokens }
+        }
+        if delta > 0 {
+            let now = delta / dt
+            if let last = previous.liveTokensPerSecond { return 0.65 * now + 0.35 * last }
+            return now
+        }
     }
-    guard writing, delta > 0 else { return nil }
-    let now = delta / dt
-    if let last = previous.liveTokensPerSecond { return 0.5 * now + 0.5 * last }
-    return now
+    // Second #1 of decode (or between batch flushes): use Splash's live current_decode_batch speed.
+    if let batchTps = current.model.liveDecodeBatchTokensPerSecond, batchTps > 0.5 {
+        return batchTps
+    }
+    return previous.liveTokensPerSecond
 }
 
 final class Store: ObservableObject {
@@ -116,22 +123,29 @@ final class Store: ObservableObject {
     var openSettings: () -> Void = {}
 
     private var timer: Timer?
-    private var probing = false
+    private var fastProbing = false
+    private var slowProbing = false
     private var lastJobs = Date.distantPast
     private var lastReadiness = Date.distantPast
+    private var lastGateway = Date.distantPast
     private var lastUpdateCheck = Date.distantPast
     private var pendingRefresh: DispatchWorkItem?
     private var configDate = AppConfig.modificationDate()
     private var sessionStore: String?
+    private var cronDBPath: String?
     private var lastSessionLookup = Date.distantPast
     /// Last live context size per running session, shown while the agent is between model calls.
     private(set) var lastLiveContext: [String: Double] = [:]
-    private let queue = DispatchQueue(label: "jarvis-switch.probe", qos: .utility)
+    private let fastQueue = DispatchQueue(label: "jarvis-switch.fast", qos: .userInitiated)
+    private let slowQueue = DispatchQueue(label: "jarvis-switch.slow", qos: .utility)
 
     init(config: AppConfig? = nil) {
         let c = config ?? AppConfig.load()
         self.config = c
-        resolved = Resolved.resolve(c)
+        let r = Resolved.resolve(c)
+        resolved = r
+        sessionStore = defaultSessionStorePath(openclawConfig: r.openclawConfigPath)
+        cronDBPath = defaultCronDBPath(openclawConfig: r.openclawConfigPath)
     }
 
     /// Command-line modes probe synchronously and hand the result over.
@@ -184,7 +198,7 @@ final class Store: ObservableObject {
         timer?.invalidate()
         let interval = resolved.refreshSeconds
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh(full: false) }
-        t.tolerance = interval * 0.15
+        t.tolerance = min(0.08, interval * 0.08)
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -199,34 +213,35 @@ final class Store: ObservableObject {
         let intervalChanged = c.refreshSeconds != config.refreshSeconds
         config = c
         resolved = Resolved.resolve(c)
+        sessionStore = defaultSessionStorePath(openclawConfig: resolved.openclawConfigPath) ?? sessionStore
+        cronDBPath = defaultCronDBPath(openclawConfig: resolved.openclawConfigPath) ?? cronDBPath
         if intervalChanged { scheduleTimer() }
     }
 
-    /// full: also re-read scheduled jobs and readiness now (used when the panel opens).
+    /// Non-blocking 1 Hz refresh: fast model/context/tokens/memory telemetry runs on `fastQueue`
+    /// every second without ever stalling behind slow CLI jobs (`openclaw cron list`, readiness, GitHub).
     func refresh(full: Bool) {
         reloadIfChangedOnDisk()
-        guard !probing else { return }
-        probing = true
+        refreshFast()
+        refreshSlow(full: full)
+    }
+
+    private func refreshFast() {
+        guard !fastProbing else { return }
+        fastProbing = true
         let cfg = resolved
-        let now = Date()
-        // Cheap HTTP and file reads run every refresh (as often as every second). The `openclaw` CLI costs
-        // about a second of CPU, so scheduled jobs are read at most every 30 s (and when the panel opens).
-        let wantReady = full || now.timeIntervalSince(lastReadiness) >= max(15, cfg.refreshSeconds)
-        let wantJobs = full || now.timeIntervalSince(lastJobs) >= max(30, cfg.refreshSeconds)
-        let wantStore = sessionStore == nil && now.timeIntervalSince(lastSessionLookup) >= 600
-        let wantUpdate = cfg.checkForUpdates && now.timeIntervalSince(lastUpdateCheck) > 86_400
         let previous = snap
-        var storePath = sessionStore
-        queue.async {
+        let storePath = sessionStore
+        let cronPath = cronDBPath
+        fastQueue.async {
             var s = previous
-            s.gateway = probeGateway(cfg.gatewayURL, withReadiness: wantReady)
-            if !wantReady { s.gateway.ready = previous.gateway.ready; s.gateway.failing = previous.gateway.failing }
-            if wantJobs {
-                s.activity = s.gateway.live ? probeActivity(cli: cfg.cli, env: cfg.cliEnv) : ActivityStatus()
-                s.learning = probeLearning(metricsDir: cfg.metricsDir)
+            if !s.gateway.live {
+                s.gateway = probeGateway(cfg.gatewayURL, withReadiness: false)
             }
-            if wantStore, s.gateway.live { storePath = sessionStorePath(cli: cfg.cli, env: cfg.cliEnv) }
-            s.sessions = storePath.flatMap { readSessions($0) } ?? []
+            if let cronPath, s.gateway.live, let fastAct = probeActivitySQLite(cronPath) {
+                s.activity = fastAct
+            }
+            s.sessions = storePath.flatMap { readSessions($0) } ?? previous.sessions
             let active = activeModel(s.sessions, cfg)
             s.active = active
             s.model = probeModel(baseURL: active.baseURL, configuredModel: active.alias)
@@ -235,19 +250,59 @@ final class Store: ObservableObject {
             s.updatedAt = Date()
             s.liveTokensPerSecond = liveSpeed(previous: previous, current: s)
             CompanionModelSample.publish(s)
-            let latest = wantUpdate ? latestReleaseTag(repo: repoSlug) : nil
             DispatchQueue.main.async {
-                if wantStore { self.lastSessionLookup = now; self.sessionStore = storePath }
                 if let running = s.sessions.filter({ $0.running }).first, s.sessions.filter({ $0.running }).count == 1,
                    let req = s.model.requests.max(by: { $0.contextTokens < $1.contextTokens }) {
                     self.lastLiveContext[running.key] = req.contextTokens
                 }
+                // Preserve fields owned by slowQueue and PowerMonitor so neither clobbers the other.
+                s.gateway = self.snap.gateway.live ? self.snap.gateway : s.gateway
+                if cronPath == nil { s.activity = self.snap.activity }
+                s.learning = self.snap.learning
                 s.power = self.snap.power
                 self.snap = s
-                if wantReady { self.lastReadiness = now }
-                if wantJobs { self.lastJobs = now }
-                if wantUpdate { self.lastUpdateCheck = now; if let l = latest { self.latestVersion = l } }
-                self.probing = false
+                self.fastProbing = false
+            }
+        }
+    }
+
+    private func refreshSlow(full: Bool) {
+        guard !slowProbing else { return }
+        let cfg = resolved
+        let now = Date()
+        let wantGateway = full || now.timeIntervalSince(lastGateway) >= 5
+        let wantReady = full || now.timeIntervalSince(lastReadiness) >= max(15, cfg.refreshSeconds)
+        let wantLearning = full || now.timeIntervalSince(lastJobs) >= 15
+        let wantCliJobs = cronDBPath == nil && (full || now.timeIntervalSince(lastJobs) >= max(30, cfg.refreshSeconds))
+        let wantStore = sessionStore == nil && now.timeIntervalSince(lastSessionLookup) >= 60
+        let wantUpdate = cfg.checkForUpdates && now.timeIntervalSince(lastUpdateCheck) > 86_400
+        guard wantGateway || wantReady || wantLearning || wantCliJobs || wantStore || wantUpdate else { return }
+        slowProbing = true
+        let prevGateway = snap.gateway
+        slowQueue.async {
+            let gw = (wantGateway || wantReady) ? probeGateway(cfg.gatewayURL, withReadiness: wantReady) : prevGateway
+            let cliAct: ActivityStatus? = wantCliJobs ? (gw.live ? probeActivity(cli: cfg.cli, env: cfg.cliEnv) : ActivityStatus()) : nil
+            let learn: LearningStatus? = wantLearning ? probeLearning(metricsDir: cfg.metricsDir) : nil
+            let storePath: String? = (wantStore && gw.live) ? sessionStorePath(cli: cfg.cli, env: cfg.cliEnv) : nil
+            let latest: String? = wantUpdate ? latestReleaseTag(repo: repoSlug) : nil
+            DispatchQueue.main.async {
+                var s = self.snap
+                if wantGateway || wantReady {
+                    var merged = gw
+                    if !wantReady { merged.ready = prevGateway.ready; merged.failing = prevGateway.failing }
+                    s.gateway = merged
+                    self.lastGateway = now
+                    if wantReady { self.lastReadiness = now }
+                }
+                if let cliAct { s.activity = cliAct }
+                if let learn { s.learning = learn; self.lastJobs = now } else if wantCliJobs { self.lastJobs = now }
+                if wantStore {
+                    self.lastSessionLookup = now
+                    if let storePath { self.sessionStore = storePath }
+                }
+                if wantUpdate { self.lastUpdateCheck = now; if let latest { self.latestVersion = latest } }
+                self.snap = s
+                self.slowProbing = false
             }
         }
     }
