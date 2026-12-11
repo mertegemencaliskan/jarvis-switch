@@ -39,6 +39,7 @@ struct Job {
     let nextRun: Date?
     let lastFailed: Bool
     let enabled: Bool
+    var isDeferred = false
 }
 
 struct ActivityStatus {
@@ -46,9 +47,13 @@ struct ActivityStatus {
     var error: String?
     var jobs: [Job] = []
     var running: [Job] { jobs.filter { $0.runningSince != nil } }
+    var waiting: [Job] { jobs.filter { $0.enabled && $0.isDeferred && $0.runningSince == nil } }
     /// Jobs whose last run failed and that are not being re-run right now.
     var failed: [Job] { jobs.filter { $0.enabled && $0.lastFailed && $0.runningSince == nil } }
-    var next: Job? { jobs.filter { $0.enabled && $0.nextRun != nil }.min { $0.nextRun! < $1.nextRun! } }
+    var next: Job? {
+        jobs.filter { $0.enabled && !$0.isDeferred && $0.runningSince == nil && $0.nextRun != nil }
+            .min { $0.nextRun! < $1.nextRun! }
+    }
 }
 
 func probeActivity(cli: String?, env: [String: String]) -> ActivityStatus {
@@ -66,7 +71,8 @@ func probeActivity(cli: String?, env: [String: String]) -> ActivityStatus {
         let last = (st?["lastRunStatus"] as? String) ?? (st?["lastStatus"] as? String)
         return Job(name: (jb["name"] as? String) ?? (jb["id"] as? String) ?? "job",
                    runningSince: date(st?["runningAtMs"]), nextRun: date(st?["nextRunAtMs"]),
-                   lastFailed: last == "error" || last == "failed", enabled: (jb["enabled"] as? Bool) ?? true)
+                   lastFailed: last == "error" || last == "failed", enabled: (jb["enabled"] as? Bool) ?? true,
+                   isDeferred: st?["admissionDeferred"] is [String: Any])
     }
     return a
 }

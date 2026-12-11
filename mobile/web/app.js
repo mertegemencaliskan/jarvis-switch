@@ -89,6 +89,7 @@ function renderActivity(sample) {
     if (!rows.length) {
       rows.push(jobs.known ? infoRow("check", "Nothing running", "", "green") : infoRow("wait", "Checking scheduled jobs"));
     }
+    for (const name of jobs.waiting ?? []) rows.push(infoRow("wait", name, "Waiting"));
     if (jobs.next) {
       const at = Date.parse(jobs.next.at);
       const seconds = (at - sampledAtMs) / 1000;
@@ -332,8 +333,10 @@ function renderSchedule(sample) {
     const title = element("div", "");
     title.append(element("span", "job_name", job.name), element("span", "recurrence", recurrence(job, timezone)));
     const running = gateway.live && Boolean(job.runningAtMs);
+    const waiting = gateway.live && Boolean(job.waiting);
     const next = job.nextRunAtMs ? dateLabel(job.nextRunAtMs, sampledAtMs, timezone) : "—";
-    row.append(title, element("span", "tail" + (running ? " blue" : ""), running ? "Running" : job.enabled ? next : "Paused"));
+    const status = running ? "Running" : waiting ? "Waiting" : job.enabled ? next : "Paused";
+    row.append(title, element("span", "tail" + (running ? " blue" : ""), status));
     return row;
   }));
 }

@@ -61,7 +61,8 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
                json_extract(state_json, '$.nextRunAtMs') AS nextRunAtMs,
                json_extract(state_json, '$.runningAtMs'),
                json_extract(state_json, '$.lastRunAtMs'),
-               coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus'))
+               coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus')),
+               json_type(state_json, '$.admissionDeferred') = 'object'
         FROM cron_jobs
         WHERE store_key = ?
         ORDER BY nextRunAtMs IS NULL, nextRunAtMs, name COLLATE NOCASE
@@ -92,8 +93,10 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
         let kind = string(2) ?? "unknown"
         let next = milliseconds(6), running = milliseconds(7)
         let lastStatus = string(9)
+        let isDeferred = sqlite3_column_int(stmt, 10) != 0
         schedule.activity.jobs.append(Job(name: name, runningSince: date(running), nextRun: date(next),
-                                          lastFailed: lastStatus == "error" || lastStatus == "failed", enabled: enabled))
+                                          lastFailed: lastStatus == "error" || lastStatus == "failed", enabled: enabled,
+                                          isDeferred: isDeferred))
         // Completed or disabled one-offs aren't part of the current schedule.
         if kind != "at" || (enabled && (next != nil || running != nil)) {
             var row: [String: Any] = ["name": name, "enabled": enabled, "kind": kind]
@@ -102,6 +105,7 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
             if let every = milliseconds(5) { row["everyMs"] = every }
             if let next, enabled { row["nextRunAtMs"] = next }
             if let running { row["runningAtMs"] = running }
+            if enabled && isDeferred && running == nil { row["waiting"] = true }
             if let last = milliseconds(8) { row["lastRunAtMs"] = last }
             if let lastStatus, runStates.contains(lastStatus) { row["lastRunStatus"] = lastStatus }
             schedule.rows.append(row)

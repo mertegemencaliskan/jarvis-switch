@@ -52,7 +52,8 @@ func probeActivitySQLite(_ path: String) -> ActivityStatus? {
         SELECT name, enabled,
                json_extract(state_json, '$.nextRunAtMs'),
                json_extract(state_json, '$.runningAtMs'),
-               coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus'))
+               coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus')),
+               json_type(state_json, '$.admissionDeferred') = 'object'
         FROM cron_jobs
         WHERE store_key = ?
         """
@@ -75,7 +76,8 @@ func probeActivitySQLite(_ path: String) -> ActivityStatus? {
             runningSince: runMs > 0 ? Date(timeIntervalSince1970: Double(runMs) / 1000) : nil,
             nextRun: nextMs > 0 ? Date(timeIntervalSince1970: Double(nextMs) / 1000) : nil,
             lastFailed: last == "error" || last == "failed",
-            enabled: enabled
+            enabled: enabled,
+            isDeferred: sqlite3_column_int(stmt, 5) != 0
         ))
         result = sqlite3_step(stmt)
     }

@@ -51,6 +51,7 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     var jobs: [String: Any] = ["known": s.activity.known]
     let now = Date()
     jobs["running"] = s.activity.running.map { ["name": $0.name, "runningSeconds": Int(now.timeIntervalSince($0.runningSince ?? now))] }
+    jobs["waiting"] = s.activity.waiting.map(\.name)
     if let n = s.activity.next, let at = n.nextRun { jobs["next"] = ["name": n.name, "at": iso.string(from: at)] }
     jobs["lastRunFailed"] = s.activity.failed.map(\.name)
     if let e = s.activity.error { jobs["error"] = e }
@@ -196,6 +197,7 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     }
     for jb in s.activity.running { out.append("  Running: \(jb.name) (\(formatDuration(Date().timeIntervalSince(jb.runningSince!))))") }
     if s.activity.known && s.activity.running.isEmpty { out.append("  Nothing running") }
+    for job in s.activity.waiting { out.append("  Waiting: \(job.name)") }
     if let nx = s.activity.next, let at = nx.nextRun { out.append("  Next: \(nx.name) at \(formatClock(at))") }
     if !s.activity.failed.isEmpty { out.append("  Last run failed: \(s.activity.failed.map(\.name).joined(separator: ", "))") }
     if let e = s.activity.error { out.append("  Jobs: \(e)") }

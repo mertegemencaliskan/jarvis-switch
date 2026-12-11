@@ -97,6 +97,9 @@ struct PanelView: View {
             if s.activity.running.isEmpty && s.model.activeRequests == 0 && store.offloadBusy == nil {
                 InfoRow(icon: "checkmark.circle.fill", title: "Nothing running", tint: .green)
             }
+            ForEach(Array(s.activity.waiting.enumerated()), id: \.offset) { _, job in
+                InfoRow(icon: "hourglass", title: job.name, trailing: "Waiting")
+            }
             if let next = s.activity.next, let at = next.nextRun {
                 InfoRow(icon: "clock", title: next.name, trailing: nextLabel(at, now: now))
             }
