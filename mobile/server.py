@@ -20,6 +20,21 @@ _LEARN_CACHE = {"ts": 0.0, "body": None}
 _LEARN_LOCK = threading.Lock()
 
 
+def _records(lines):
+    """A partially written record must not hide completed runs."""
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            yield record
+
+
+def _number(value):
+    return value if type(value) in (int, float) else 0
+
+
 def learning_snapshot(metrics_dir):
     """Optional read-only 24h learning, RSI benchmark & cleanup summary (15s TTL cache)."""
     if not metrics_dir:
@@ -30,21 +45,22 @@ def learning_snapshot(metrics_dir):
         return None
     now = time.monotonic()
     with _LEARN_LOCK:
-        if now - _LEARN_CACHE["ts"] < 15.0 and _LEARN_CACHE["body"] is not None:
+        if _LEARN_CACHE.get("base") == base and now - _LEARN_CACHE["ts"] < 15.0 and _LEARN_CACHE["body"] is not None:
             return _LEARN_CACHE["body"]
     cutoff_ms = int((time.time() - 24 * 3600) * 1000)
     total = fric = failed = 0
     try:
-        for raw in metrics_p.read_text(errors="replace").splitlines():
-            if not raw.strip():
+        for rec in _records(metrics_p.read_text(errors="replace").splitlines()):
+            if _number(rec.get("end_ms")) < cutoff_ms:
                 continue
-            rec = json.loads(raw)
-            if (rec.get("end_ms") or 0) < cutoff_ms:
+            sk = str(rec.get("session_key") or "")
+            if ":tutor-" in sk or ":explicit:eval_" in sk:
                 continue
             total += 1
-            if (rec.get("friction_score") or 0) > 0:
+            if _number(rec.get("friction_score")) > 0:
                 fric += 1
-            if any(s in ("error", "aborted") for s in (rec.get("stop_reasons") or [])):
+            reasons = rec.get("stop_reasons")
+            if isinstance(reasons, list) and any(s in ("error", "aborted") for s in reasons):
                 failed += 1
     except Exception:
         pass
@@ -54,12 +70,9 @@ def learning_snapshot(metrics_dir):
     if receipts_p.is_file():
         try:
             by_date = {}
-            for raw in receipts_p.read_text(errors="replace").splitlines()[-500:]:
-                if not raw.strip():
-                    continue
-                rec = json.loads(raw)
+            for rec in _records(receipts_p.read_text(errors="replace").splitlines()[-500:]):
                 d = rec.get("date")
-                if d:
+                if isinstance(d, str) and d:
                     by_date[d] = by_date.get(d, 0) + 1
             if by_date:
                 last_date = max(by_date.keys())
@@ -77,17 +90,16 @@ def learning_snapshot(metrics_dir):
     eval_p = base / "logs/eval_history.jsonl"
     if eval_p.is_file():
         try:
-            for raw in reversed(eval_p.read_text(errors="replace").splitlines()[-50:]):
-                if not raw.strip():
-                    continue
-                rec = json.loads(raw)
-                if rec.get("mode") == "full" and rec.get("note") != "reverted":
-                    eval_passed = rec.get("passed")
-                    eval_total = rec.get("total")
-                    break
+            for rec in _records(reversed(eval_p.read_text(errors="replace").splitlines())):
+                note = str(rec.get("note") or "").strip().lower()
+                if rec.get("mode") == "full" and not note.startswith("reverted"):
+                    passed, count = rec.get("passed"), rec.get("total")
+                    if type(passed) is int and type(count) is int and 0 <= passed <= count and count > 0:
+                        eval_passed, eval_total = passed, count
+                        break
         except Exception:
             pass
-    clean_pct = int(round(100 * (total - fric) / total)) if total else 100
+    clean_pct = (200 * (total - fric) + total) // (2 * total) if total else 100
     payload = json.dumps({
         "windowHours": 24,
         "totalRuns": total,
@@ -101,6 +113,7 @@ def learning_snapshot(metrics_dir):
         "evalTotal": eval_total,
     }, separators=(",", ":")).encode("utf-8")
     with _LEARN_LOCK:
+        _LEARN_CACHE["base"] = base
         _LEARN_CACHE["ts"] = now
         _LEARN_CACHE["body"] = payload
     return payload

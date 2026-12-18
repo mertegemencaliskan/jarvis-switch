@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.8
+
+- Scheduled jobs waiting for the scheduler now appear as waiting.
+- The Mac and phone exclude tutoring and evaluation sessions from daily run totals.
+- Both views keep the last complete, unreverted evaluation visible even after many quick checks or a partial log write.
+
 ## 0.5.7 (2026-12-06)
 
 - **Non-blocking 1 Hz telemetry:** decoupled fast 1 Hz model/context/tokens/memory/SQLite-activity polling (`fastQueue`) from slow background checks (`openclaw` CLI, readiness, learning, GitHub updates on `slowQueue`) so live tokens writing, tok/s, context window, and power metrics never freeze during 30 s job refreshes.

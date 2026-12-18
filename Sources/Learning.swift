@@ -33,6 +33,10 @@ func probeLearning(metricsDir: String?) -> LearningStatus? {
             guard !trimmed.isEmpty,
                   let rec = parseJSON(Data(trimmed.utf8)) as? [String: Any] else { continue }
             guard let endMs = num(rec["end_ms"]), endMs >= cutoffMs else { continue }
+            if let sk = rec["session_key"] as? String,
+               sk.contains(":tutor-") || sk.contains(":explicit:eval_") {
+                continue
+            }
             total += 1
             if (num(rec["friction_score"]) ?? 0) > 0 { friction += 1 }
             if let reasons = rec["stop_reasons"] as? [String],
@@ -74,13 +78,16 @@ func probeLearning(metricsDir: String?) -> LearningStatus? {
     let evalPath = (base as NSString).appendingPathComponent("logs/eval_history.jsonl")
     if let text = try? String(contentsOfFile: evalPath, encoding: .utf8) {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
-        for raw in lines.suffix(50).reversed() {
+        for raw in lines.reversed() {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty,
                   let rec = parseJSON(Data(trimmed.utf8)) as? [String: Any] else { continue }
-            if (rec["mode"] as? String) == "full", (rec["note"] as? String) != "reverted" {
-                evalPassed = num(rec["passed"]).map(Int.init)
-                evalTotal = num(rec["total"]).map(Int.init)
+            let note = (rec["note"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+            if (rec["mode"] as? String) == "full", !note.hasPrefix("reverted") {
+                guard let passed = rec["passed"] as? Int, let count = rec["total"] as? Int,
+                      count > 0, (0...count).contains(passed) else { continue }
+                evalPassed = passed
+                evalTotal = count
                 break
             }
         }
