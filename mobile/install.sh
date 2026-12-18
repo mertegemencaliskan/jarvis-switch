@@ -34,6 +34,7 @@ bash "$repo_dir/scripts/build.sh" "$staging"
 /usr/bin/install -m 600 "$staging"/icons/*.png "$install_dir/web/icons/"
 /usr/bin/ditto "$staging/JarvisSwitch.app" "$install_dir/JarvisSwitch.app"
 
+previous="$(/usr/bin/shasum -a 256 "$plist" 2>/dev/null || true)"
 /usr/bin/python3 - "$install_dir" "$plist" "$label" "$cron_db" "$session_db" "$interface" "$port" "$hostname" "$metrics_dir" <<'PY'
 import pathlib
 import plistlib
@@ -69,7 +70,13 @@ temporary.replace(plist)
 PY
 
 if /bin/launchctl print "$started_from/$label" >/dev/null 2>&1; then
-  /bin/launchctl bootout "$started_from/$label"
+  if [[ "$previous" == "$(/usr/bin/shasum -a 256 "$plist")" ]]; then
+    /bin/launchctl kickstart -k "$started_from/$label"
+  else
+    /bin/launchctl bootout "$started_from/$label"
+    /bin/launchctl bootstrap "$started_from" "$plist"
+  fi
+else
+  /bin/launchctl bootstrap "$started_from" "$plist"
 fi
-/bin/launchctl bootstrap "$started_from" "$plist"
 echo "Jarvis Switch companion is listening on http://$hostname:$port/"

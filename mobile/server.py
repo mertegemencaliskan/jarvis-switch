@@ -119,6 +119,72 @@ def learning_snapshot(metrics_dir):
     return payload
 
 
+_TAILSCALE_CLI = (
+    "/usr/local/bin/tailscale",
+    "/opt/homebrew/bin/tailscale",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+)
+_TAILSCALE_NAME_CACHE = {"ts": 0.0, "name": None}
+_TAILSCALE_LOCK = threading.Lock()
+
+
+def tailscale_dns_name():
+    """The live Tailscale (MagicDNS) name this node is reached by, or None (30s TTL cache).
+
+    The private route is served under the tailnet name, not the LAN mDNS name, so the saved address
+    must come from here. A DNS name always carries a trailing dot; strip it so it matches the Host
+    header a browser or proxy sends. Returns None when tailscale is unavailable, so callers fall back
+    to the LAN name. launchd starts this service with a minimal PATH, so the binary is looked up by
+    absolute path instead of trusting PATH.
+    """
+    now = time.monotonic()
+    with _TAILSCALE_LOCK:
+        cached = _TAILSCALE_NAME_CACHE
+        if cached["ts"] and now - cached["ts"] < 30.0:
+            return cached["name"]
+        name = None
+        for binary in _TAILSCALE_CLI:
+            try:
+                result = subprocess.run(
+                    [binary, "status", "--json"], capture_output=True, text=True, timeout=3,
+                )
+            except (subprocess.TimeoutExpired, OSError):
+                continue
+            if result.returncode != 0:
+                continue
+            try:
+                data = json.loads(result.stdout)
+            except ValueError:
+                continue
+            if not isinstance(data, dict) or not isinstance(data.get("Self"), dict):
+                continue
+            candidate = data["Self"].get("DNSName")
+            if isinstance(candidate, str) and re.fullmatch(r"[A-Za-z0-9.-]+[.]ts[.]net[.]?", candidate, re.I):
+                name = candidate.rstrip(".").lower()
+                break
+        _TAILSCALE_NAME_CACHE["ts"] = now
+        _TAILSCALE_NAME_CACHE["name"] = name
+        return name
+
+
+def host_allowlist(hosts, port=None):
+    """Lowercase, de-duplicated Host allowlist for the listeners, with or without an explicit port.
+
+    Browsers and proxies may send the Host header with or without the port, so both forms are allowed.
+    """
+    allowed = set()
+    for host in hosts:
+        if not host:
+            continue
+        name = str(host).strip().lower()
+        if not name:
+            continue
+        allowed.add(name)
+        if port:
+            allowed.add(f"{name}:{port}")
+    return allowed
+
+
 LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -207,11 +273,10 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def do_GET(self):
-        host = self.headers.get("Host", "").lower()
+        host = self.headers.get("Host", "").strip().lower()
         if host not in self.server.allowed_hosts:
             self.send_body(HTTPStatus.FORBIDDEN)
             return
-
         if self.server.tailnet_login and self.headers.get("Tailscale-User-Login") != self.server.tailnet_login:
             self.send_body(HTTPStatus.FORBIDDEN)
             return
@@ -311,9 +376,17 @@ def lan_address(interface):
 def start_tailnet_listener(path, token, assets, monitor, metrics_dir=None):
     settings = json.loads(path.read_bytes())
     host = settings["host"]
-    server = Server(("127.0.0.1", settings["port"]), Handler)
-    server.allowed_hosts = {host, host + ":443", host + ":80"}
-    server.tailnet_login = settings["login"]
+    port = settings.get("port")
+    hosts = {host}
+    tailnet_name = tailscale_dns_name()
+    if tailnet_name:
+        hosts.add(tailnet_name)
+    login = settings["login"]
+    if not isinstance(login, str) or not login.strip():
+        raise ValueError("Private viewer identity required")
+    server = Server(("127.0.0.1", port), Handler)
+    server.allowed_hosts = host_allowlist(hosts, 80) | host_allowlist(hosts, 443)
+    server.tailnet_login = login
     server.token, server.assets, server.monitor, server.metrics_dir = token, assets, monitor, metrics_dir
     threading.Thread(target=server.serve_forever, name="jarvis-tailnet", daemon=True).start()
 
@@ -345,7 +418,7 @@ def main():
             time.sleep(5)
             continue
         with Server((address, args.port), Handler) as server:
-            server.allowed_hosts = {f"{host.lower()}:{args.port}" for host in (address, args.hostname)}
+            server.allowed_hosts = {f"{h.lower()}:{args.port}" for h in (address, args.hostname)}
             server.token, server.assets, server.monitor, server.metrics_dir = token, root / "web", monitor, args.metrics_dir
             check_at = time.monotonic() + 10
             while True:

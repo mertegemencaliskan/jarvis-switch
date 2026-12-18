@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.9
+
+- The private companion recognizes its current Tailscale name alongside the configured name and checks the viewer identity on every request.
+- The installer preserves the service registration on code-only upgrades.
+
 ## 0.5.8
 
 - Scheduled jobs waiting for the scheduler now appear as waiting.
