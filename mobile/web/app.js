@@ -127,8 +127,11 @@ function detailList(values) {
 function renderModel(sample) {
   const { model: m, memory: mem, name } = sample;
   $("model_section").hidden = false;
-  text("runtime", m.reachable ? (m.runtime.startsWith("Splash") ? "Splash · MLX" : m.runtime) : "");
-  const short = m.id?.split("/").pop().replace(/(?:[-_.](?:\d+[-_]?bits?|mlx|gguf|q\d\w*|iq\d\w*|int\d+|fp16|bf16|f16|awq|gptq|mxfp4))+$/i, "");
+  text("runtime", m.reachable ? (m.runtime === "Splash (GGUF)" ? "Splash · GGUF" :
+    m.runtime.startsWith("Splash") ? "Splash · MLX" : m.runtime) : "");
+  const short = m.id?.split("/").pop()
+    ?.replace(/:(?:UD-)?(?:IQ|Q)[2-8](?:_[A-Z0-9]+)*$|:(?:TQ[12]_0|MXFP4|NVFP4)$/i, "")
+    .replace(/(?:[-_.](?:\d+[-_]?bits?|mlx|gguf|ud-[iq]\d\w*|q\d\w*|iq\d\w*|tq\d\w*|mxfp4|nvfp4|int\d+|fp16|bf16|f16|awq|gptq))+$/i, "");
   text("model_name", m.displayName ?? (short || m.id || (m.reachable ? "Unknown model" : "Model unavailable")));
   text("model_id", m.reachable ? (m.id !== short ? (m.id ?? "") : "") : m.runtime);
   const effort = m.effort && (["none", "off"].includes(m.effort) ? "Thinking off" :

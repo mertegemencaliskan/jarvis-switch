@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.10
+
+- Show measured GGUF bits per weight and mixed tensor shares on Mac and mobile. Hide shares that round to zero.
+- Read scheduled jobs even when the CLI prints diagnostics around its JSON output.
+
 ## 0.5.9
 
 - The private companion recognizes its current Tailscale name alongside the configured name and checks the viewer identity on every request.

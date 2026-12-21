@@ -195,6 +195,7 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     } else {
         out.append("  OpenClaw gateway not running at \(gatewayURL)")
     }
+    if s.activity.known { out.append("  Jobs: \(s.activity.running.count) running · \(s.activity.waiting.count) waiting · \(s.activity.failed.count) failed") }
     for jb in s.activity.running { out.append("  Running: \(jb.name) (\(formatDuration(Date().timeIntervalSince(jb.runningSince!))))") }
     if s.activity.known && s.activity.running.isEmpty { out.append("  Nothing running") }
     for job in s.activity.waiting { out.append("  Waiting: \(job.name)") }

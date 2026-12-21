@@ -616,7 +616,7 @@ func shortModelName(_ id: String) -> String {
     if Quality.ggufWeightFormat(from: s) != nil, let separator = s.lastIndex(of: ":") {
         s.removeSubrange(separator...)
     }
-    let suffix = "[-_.](\\d+[-_]?bits?|mlx|gguf|q\\d[\\w]*|iq\\d[\\w]*|int\\d+|fp16|bf16|f16|awq|gptq|mxfp4|instruct-mlx)$"
+    let suffix = "[-_.](\\d+[-_]?bits?|mlx|gguf|ud-[iq]\\d[\\w]*|q\\d[\\w]*|iq\\d[\\w]*|tq\\d[\\w]*|mxfp4|nvfp4|int\\d+|fp16|bf16|f16|awq|gptq|instruct-mlx)$"
     while let r = s.range(of: suffix, options: [.regularExpression, .caseInsensitive]), r.lowerBound > s.startIndex {
         s.removeSubrange(r)
     }
@@ -624,6 +624,7 @@ func shortModelName(_ id: String) -> String {
 }
 
 func runtimeShort(_ r: String) -> String {
+    if r == "Splash (GGUF)" { return "Splash · GGUF" }
     if r.hasPrefix("Splash") { return "Splash · MLX" }
     if r.hasPrefix("OpenAI") { return "OpenAI API" }
     return r

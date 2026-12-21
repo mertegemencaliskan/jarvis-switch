@@ -58,7 +58,7 @@ class AllowedHostsTests(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             f = pathlib.Path(tmp) / "tailnet.json"
-            settings = {"host": "previous.example.ts.net", "port": 8769, "login": "owner@example.invalid"}
+            settings = {"host": "previous.example.ts.net", "port": 8769, "login": "owner@example.com"}
             f.write_text(json.dumps(settings))
             with patch.object(SERVER, "tailscale_dns_name", return_value="current.example.ts.net"), \
                  patch.object(SERVER, "Server") as server, patch.object(SERVER.threading, "Thread"):

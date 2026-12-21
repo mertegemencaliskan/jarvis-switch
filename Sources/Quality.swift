@@ -28,13 +28,17 @@ enum Quality {
         }
     }
 
-    /// Bits from a quantization label: "4bit", "q4_k_m", "Q8_0", "int8", "bf16", "symmetric_int8", "IQ3_XXS", "MXFP4".
+    /// Bits from a quantization label: "4bit", "q4_k_m", "Q8_0", "int8", "bf16", "symmetric_int8",
+    /// "IQ3_XXS", "UD-Q4_K_XL", "UD-IQ2_XXS", "MXFP4", "NVFP4", "TQ1_0", "TQ2_0".
+    /// GGUF labels whose effective bits are not a single integer (dynamic `UD-*` mixes, TQ*) are
+    /// approximated by their nominal leading digit; the measured GGUF header parse in `Probes` is
+    /// preferred whenever a `.gguf` file is present. Nil means "unknown" — never guess 16.
     static func bits(fromLabel raw: String) -> Double? {
         let s = raw.lowercased()
         if s.contains("bf16") || s.contains("fp16") || s.contains("f16") || s == "16bit" { return 16 }
         if s.contains("f32") && !s.contains("scale") { return 32 }
         if s.contains("mxfp4") || s.contains("nvfp4") { return 4 }
-        let patterns = ["iq(\\d)", "q(\\d)", "int(\\d+)", "(\\d+)[-_ ]?bit", "fp(\\d)"]
+        let patterns = ["iq(\\d)", "tq(\\d)", "q(\\d)", "int(\\d+)", "(\\d+)[-_ ]?bit", "fp(\\d)"]
         for p in patterns {
             if let r = s.range(of: p, options: .regularExpression) {
                 let digits = s[r].filter(\.isNumber)
@@ -44,11 +48,13 @@ enum Quality {
         return nil
     }
 
-    /// Splash appends the actual GGUF weight format to the model ID, for example ":IQ3_XXS".
+    /// A GGUF weight-format suffix from a model ID, e.g. ":UD-Q4_K_XL", ":IQ3_XXS", ":MXFP4".
+    /// Accepts every modern scheme: plain K-quants, IQ*, `UD-` dynamic mixes (Unsloth), TQ* and
+    /// MXFP4/NVFP4. Returns nil for IDs without a recognizable GGUF quant suffix.
     static func ggufWeightFormat(from id: String) -> String? {
-        guard let suffix = id.split(separator: ":").last, id.contains(":"),
-              suffix.range(of: #"^(?:IQ|Q)[2-8]_[A-Z0-9_]+$"#, options: .regularExpression) != nil else { return nil }
-        return String(suffix)
+        guard id.contains(":"), let suffix = id.split(separator: ":").last, !suffix.isEmpty else { return nil }
+        let pattern = #"^(?:UD-)?(?:IQ|Q)[2-8](?:_[A-Z0-9]+)*$|^(?:TQ[12]_0|MXFP4|NVFP4|Q4_0|Q4_1|Q5_0|Q5_1|Q8_0|Q8_1)$"#
+        return suffix.range(of: pattern, options: .regularExpression) != nil ? String(suffix) : nil
     }
 
     static func percent(_ v: Double) -> String { v >= 100 ? "100%" : String(format: "≈%.1f%%", v) }

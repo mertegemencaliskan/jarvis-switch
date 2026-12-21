@@ -51,9 +51,20 @@ func httpGET(_ url: String, timeout: TimeInterval = 3) -> (status: Int, data: Da
     return result
 }
 
-/// Run a command (argv, no shell) with a timeout; returns (exit code, stdout+stderr).
-func runCommand(_ argv: [String], timeout: TimeInterval = 20, env: [String: String] = [:]) -> (code: Int32, output: String) {
-    guard let exe = argv.first else { return (-1, "empty command") }
+struct RunCommandResult {
+    let code: Int32
+    let stdout: String
+    let stderr: String
+    /// stdout, falling back to stderr when stdout is empty (e.g. an error payload on stderr).
+    var output: String { stdout.isEmpty ? stderr : stdout }
+}
+
+/// Run a command (argv, no shell) with a timeout; returns exit code, stdout and stderr kept
+/// separate: CLIs commonly print warnings (e.g. a Node.js security banner) to stderr while the
+/// machine-readable payload goes to stdout, and merging the two corrupts JSON extraction.
+func runCommand(_ argv: [String], timeout: TimeInterval = 20, env: [String: String] = [:])
+    -> RunCommandResult {
+    guard let exe = argv.first else { return RunCommandResult(code: -1, stdout: "", stderr: "empty command") }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: exe)
     p.arguments = Array(argv.dropFirst())
@@ -61,34 +72,66 @@ func runCommand(_ argv: [String], timeout: TimeInterval = 20, env: [String: Stri
     environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (environment["PATH"] ?? "")
     for (k, v) in env { environment[k] = v }
     p.environment = environment
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = pipe
-    var collected = Data()
+    let outPipe = Pipe(), errPipe = Pipe()
+    p.standardOutput = outPipe
+    p.standardError = errPipe
+    var outData = Data(), errData = Data()
     let lock = NSLock()
-    pipe.fileHandleForReading.readabilityHandler = { h in
+    outPipe.fileHandleForReading.readabilityHandler = { h in
         let d = h.availableData
-        lock.lock(); collected.append(d); lock.unlock()
+        lock.lock(); outData.append(d); lock.unlock()
     }
-    do { try p.run() } catch { return (-1, error.localizedDescription) }
+    errPipe.fileHandleForReading.readabilityHandler = { h in
+        let d = h.availableData
+        lock.lock(); errData.append(d); lock.unlock()
+    }
+    do { try p.run() } catch { return RunCommandResult(code: -1, stdout: "", stderr: error.localizedDescription) }
     let deadline = Date().addingTimeInterval(timeout)
     while p.isRunning && Date() < deadline { usleep(50_000) }
     if p.isRunning { p.terminate(); usleep(200_000); if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
     p.waitUntilExit()
-    pipe.fileHandleForReading.readabilityHandler = nil
-    let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-    lock.lock(); collected.append(rest); lock.unlock()
-    return (p.terminationStatus, String(data: collected, encoding: .utf8) ?? "")
+    outPipe.fileHandleForReading.readabilityHandler = nil
+    errPipe.fileHandleForReading.readabilityHandler = nil
+    lock.lock()
+    outData.append(outPipe.fileHandleForReading.readDataToEndOfFile())
+    errData.append(errPipe.fileHandleForReading.readDataToEndOfFile())
+    lock.unlock()
+    return RunCommandResult(code: p.terminationStatus,
+                            stdout: String(data: outData, encoding: .utf8) ?? "",
+                            stderr: String(data: errData, encoding: .utf8) ?? "")
 }
 
-/// The last JSON object printed by a command (tools often log lines before it).
+/// The last JSON object printed by a command. Tolerates banner/warning lines before or after the
+/// payload and pretty-printed (multi-line) JSON: scans the text once, tracking brace depth
+/// (strings and escapes aware) to find complete top-level object spans, and returns the last one
+/// that parses. A line-at-a-time scan misses multi-line payloads, and a backwards "{" scan
+/// returns inner nested objects instead of the outer one.
 func lastJSONObject(_ text: String) -> [String: Any]? {
     if let whole = parseJSON(Data(text.utf8)) as? [String: Any] { return whole }
-    for line in text.split(separator: "\n").reversed() {
-        let t = line.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("{"), let o = parseJSON(Data(t.utf8)) as? [String: Any] { return o }
+    var depth = 0, inString = false, escaped = false
+    var spanStart: String.Index? = nil
+    var last: [String: Any]? = nil
+    for idx in text.indices {
+        let ch = text[idx]
+        if inString {
+            if escaped { escaped = false }
+            else if ch == "\\" { escaped = true }
+            else if ch == "\"" { inString = false }
+            continue
+        }
+        if ch == "\"" { inString = true; continue }
+        if ch == "{" {
+            if depth == 0 { spanStart = idx }
+            depth += 1
+        } else if ch == "}" && depth > 0 {
+            depth -= 1
+            if depth == 0, let start = spanStart {
+                last = parseJSON(Data(text[start...idx].utf8)) as? [String: Any] ?? last
+                spanStart = nil
+            }
+        }
     }
-    return nil
+    return last
 }
 
 func expandPath(_ p: String) -> String { (p as NSString).expandingTildeInPath }

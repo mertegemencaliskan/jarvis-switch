@@ -104,6 +104,9 @@ struct ModelStatus: Codable {
     var speculative: Bool?
     var weightsReleased = false
     var note: String?
+    /// Set while probing a model folder; true when main `.gguf` shards were found (before the
+    /// GGUF label measurement decides the final `weightFormat`). Not a display field.
+    var ggufDetected = false
     /// In-flight requests (Splash reports these), for live context size and live speed.
     var requests: [LiveRequest] = []
     /// What the model server process takes in RAM (Activity Monitor's "Memory"), when known.
@@ -116,8 +119,10 @@ struct ModelStatus: Codable {
     }
 
     var weightQuality: Double? {
-        // The generic estimates do not cover GGUF importance quantization.
-        guard weightFormat?.hasPrefix("IQ") != true else { return nil }
+        // The generic estimates do not cover GGUF importance quantization (IQ*), whose nominal
+        // bits understate quality. GGUF header measurements still return nil for IQ* labels;
+        // header-measured non-IQ quants (Q*/TQ*/MXFP4) use the measured average bpw.
+        guard weightFormat?.hasPrefix("IQ") != true, weightFormat?.hasPrefix("UD-IQ") != true else { return nil }
         return weightsBits.map { Quality.weights(bits: $0) }
     }
 }
@@ -139,6 +144,7 @@ private struct StaticModelFacts {
     var weightFormat: String?
     var weightsOnDisk: Double?
     var speculative: Bool?
+    var gguf = false
     var servedNames: [String] = []
 }
 private var staticFacts: [Int: StaticModelFacts] = [:]
@@ -212,8 +218,10 @@ func probeModel(baseURL: String?, configuredModel: String?) -> ModelStatus {
 
 private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String) {
     m.reachable = true
-    m.runtime = "Splash (MLX)"
     m.modelID = j(o, "instance", "model") as? String
+    // Splash serves both MLX and GGUF models; say which one this instance actually is, once the
+    // model ID (GGUF quant suffix) and the on-disk shard evidence are known.
+    m.runtime = "Splash"
     m.contextTokens = num(j(o, "maximum_context_tokens"))
     m.activeRequests = (j(o, "active_requests") as? [Any])?.count ?? 0
     for k in ["prefilling", "decoding", "queued"] { m.activeRequests = max(m.activeRequests, Int(num(j(o, "scheduler", k)) ?? 0)) }
@@ -270,7 +278,11 @@ private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String
     staticFactsLock.lock()
     let cached = staticFacts[pid]
     staticFactsLock.unlock()
-    let facts = cached ?? loadSplashFacts(pid: pid, root: root, modelID: m.modelID)
+    // Prefer the /status-reported model path; fall back to the process command line when the
+    // server does not report one (older builds) or `ps` is unavailable.
+    let statusDir = (j(o, "memory_plan", "model", "model_name") as? String)
+        ?? (j(o, "instance", "model_dir") as? String)
+    let facts = cached ?? loadSplashFacts(pid: pid, root: root, modelID: m.modelID, statusDir: statusDir)
     if cached == nil {
         staticFactsLock.lock(); staticFacts = [pid: facts]; staticFactsLock.unlock()
     }
@@ -278,27 +290,34 @@ private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String
         m.weightsLabel = facts.weightsLabel
         m.weightsBits = facts.weightsBits ?? m.modelID.flatMap { Quality.bits(fromLabel: $0) }
         m.weightFormat = facts.weightFormat
+    } else if facts.weightFormat != nil {
+        // GGUF header measurement wins over the nominal label bits.
+        m.weightsBits = facts.weightsBits
+        m.weightsLabel = facts.weightsLabel
     }
+    m.runtime = facts.gguf ? "Splash (GGUF)" : "Splash (MLX)"
     m.weightsOnDisk = facts.weightsOnDisk
     m.speculative = facts.speculative
     m.servedNames = facts.servedNames.filter { $0 != m.modelID }
 }
 
-private func loadSplashFacts(pid: Int, root: String, modelID: String?) -> StaticModelFacts {
+private func loadSplashFacts(pid: Int, root: String, modelID: String?, statusDir: String?) -> StaticModelFacts {
     var f = StaticModelFacts()
     if let names = j(parseJSON(httpGET(root + "/v1/models", timeout: 2).data), "data") as? [[String: Any]] {
         f.servedNames = names.compactMap { $0["id"] as? String }
     }
-    // Weight quantization comes from the model folder's config.json (MLX "quantization" block).
+    // The model dir comes from /status when available; otherwise parse the process command line.
     // Splash runs `... -m server.server <resolved-model-dir> --flags`; `splash serve` itself takes --model-dir.
     let cmd = runCommand(["/bin/ps", "-o", "command=", "-p", String(pid)], timeout: 3).output
-    var dir: String?
-    for marker in ["server.server ", "--model-dir "] {
-        if let r = cmd.range(of: marker) {
-            var d = String(cmd[r.upperBound...])
-            if let next = d.range(of: " --") { d = String(d[..<next.lowerBound]) }
-            dir = d.trimmingCharacters(in: .whitespacesAndNewlines)
-            break
+    var dir = statusDir
+    if dir == nil {
+        for marker in ["server.server ", "--model-dir "] {
+            if let r = cmd.range(of: marker) {
+                var d = String(cmd[r.upperBound...])
+                if let next = d.range(of: " --") { d = String(d[..<next.lowerBound]) }
+                dir = d.trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
         }
     }
     var tmp = ModelStatus()
@@ -311,6 +330,7 @@ private func loadSplashFacts(pid: Int, root: String, modelID: String?) -> Static
     f.weightsLabel = tmp.weightsLabel
     f.weightsBits = tmp.weightsBits
     f.weightFormat = tmp.weightFormat
+    f.gguf = tmp.weightFormat?.hasSuffix("(GGUF)") == true || tmp.ggufDetected
     f.weightsOnDisk = tmp.weightsOnDisk
     return f
 }
@@ -336,9 +356,25 @@ func fillWeightsFromDir(_ m: inout ModelStatus, _ dir: String) {
             m.weightsLabel = "mixed " + label + details
                 + String(format: " · %.0f%% of weights at %d-bit, ≈%.1f bits per weight", mixed.highShare * 100, mixed.high, mixed.averageBits)
         }
-    } else if q == nil, cfg != nil {
-        m.weightsLabel = (j(cfg, "torch_dtype") as? String) ?? "unquantized"
-        m.weightsBits = 16
+    } else {
+        // No MLX quantization block. GGUF weights carry their quantization in the binary header,
+        // so measure the shards directly; only a config that actually declares a dtype is
+        // unquantized, and a bare config with no dtype evidence is "unknown" — never assume BF16
+        // just because a `.gguf` folder has no `quantization` block.
+        let ggufStats = ggufWeightStats(in: dir)
+        if let stats = ggufStats {
+            m.ggufDetected = true
+            let hint = m.weightFormatHint(in: dir) ?? "GGUF"
+            m.weightsBits = stats.averageBits
+            m.weightFormat = hint + " (GGUF)"
+            m.weightsLabel = ggufLabel(stats, formatHint: hint)
+        } else if q == nil, let dtype = j(cfg, "torch_dtype") as? String {
+            m.weightsLabel = dtype
+            m.weightsBits = 16
+        } else if q == nil, cfg != nil {
+            m.weightsLabel = "quantization unknown"
+            m.weightsBits = nil
+        }
     }
     // Weights may sit in the directory itself or in target/ (Splash), often as symlinks: measure the real files.
     var total = 0.0
@@ -352,6 +388,41 @@ func fillWeightsFromDir(_ m: inout ModelStatus, _ dir: String) {
         if total > 0 { break }
     }
     if total > 0 { m.weightsOnDisk = total }
+}
+
+extension ModelStatus {
+    /// Quantization hint from the main `.gguf` filename (e.g. `...-UD-Q4_K_XL.gguf` → `UD-Q4_K_XL`),
+    /// used only to name the measured format; the bpw comes from the header parse.
+    func weightFormatHint(in dir: String) -> String? {
+        for sub in ["", "/target"] {
+            for f in (try? FileManager.default.contentsOfDirectory(atPath: dir + sub)) ?? [] where f.hasSuffix(".gguf") {
+                let stem = String(f.dropLast(".gguf".count))
+                if let r = stem.range(of: #"(?:UD-)?(?:IQ|Q)[2-8](?:_[A-Z0-9]+)*$|TQ[12]_0$|MXFP4$|NVFP4$"#, options: .regularExpression) {
+                    return String(stem[r])
+                }
+            }
+        }
+        return nil
+    }
+}
+
+/// Parameter-weighted quantization measured from the main `.gguf` shards (never `mmproj*` or draft
+/// models), checking the directory and then `target/`.
+func ggufWeightStats(in dir: String) -> GGUFQuantStats? {
+    for sub in ["", "/target"] {
+        let shards = mainGGUFFiles(in: dir + sub)
+        guard !shards.isEmpty else { continue }
+        let parsed = shards.compactMap { parseGGUF(path: ($0 as NSString).resolvingSymlinksInPath) }
+        if parsed.count == shards.count { return combinedGGUFStats(parsed) }
+    }
+    return nil
+}
+
+func ggufLabel(_ stats: GGUFQuantStats, formatHint: String?) -> String {
+    let head = formatHint ?? "GGUF"
+    let detail = stats.breakdown.filter { stats.breakdown.count == 1 || ($0.share * 100).rounded() > 0 }
+        .prefix(3).map { "\($0.name) \(Int(($0.share * 100).rounded()))%" }.joined(separator: ", ")
+    return String(format: "%@ · ≈%.1f bpw", head, stats.averageBits) + (detail.isEmpty ? "" : " (\(detail))")
 }
 
 struct MixedQuantization {
