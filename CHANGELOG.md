@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.11
+
+- Show the running session's own thinking level from its first run. Until OpenClaw had recorded the session's model, the panel showed the default level (often "Thinking off") instead.
+
 ## 0.5.10
 
 - Show measured GGUF bits per weight and mixed tensor shares on Mac and mobile. Hide shares that round to zero.

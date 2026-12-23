@@ -194,9 +194,13 @@ struct ActiveModel: Codable {
 }
 
 func activeModel(_ sessions: [SessionInfo], _ r: Resolved) -> ActiveModel {
-    if let s = sessions.first(where: { $0.running }), let p = s.provider, let m = s.model {
-        return ActiveModel(alias: "\(p)/\(m)", baseURL: r.providers[p] ?? r.providerBaseURL,
-                           effort: s.thinking ?? r.thinkingDefault, fromSession: true)
+    if let s = sessions.first(where: { $0.running }) {
+        let effort = s.thinking ?? r.thinkingDefault
+        guard let p = s.provider, let m = s.model else {
+            // OpenClaw records the model only after a session's first run; its thinking level is there from the start.
+            return ActiveModel(alias: r.primaryModel, baseURL: r.providerBaseURL, effort: effort, fromSession: false)
+        }
+        return ActiveModel(alias: "\(p)/\(m)", baseURL: r.providers[p] ?? r.providerBaseURL, effort: effort, fromSession: true)
     }
     return ActiveModel(alias: r.primaryModel, baseURL: r.providerBaseURL, effort: r.thinkingDefault, fromSession: false)
 }
