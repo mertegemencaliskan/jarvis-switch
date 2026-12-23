@@ -9,6 +9,6 @@ trap 'rm -rf "$tmp"' EXIT
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
   -o "$tmp/tests" \
-  "$ROOT"/Sources/Quality.swift "$ROOT"/Sources/GGUF.swift "$ROOT"/Sources/Util.swift "$ROOT"/Sources/Probes.swift \
+  "$ROOT"/Sources/Quality.swift "$ROOT"/Sources/GGUF.swift "$ROOT"/Sources/Util.swift "$ROOT"/Sources/Probes.swift "$ROOT"/Sources/Horizon.swift \
   "$ROOT"/Tests/core_tests.swift "$ROOT"/Tests/main.swift
 "$tmp/tests"

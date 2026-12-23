@@ -179,6 +179,12 @@ dl { display: grid; grid-template-columns: minmax(4.5rem, 33%) 1fr; gap: .27rem 
 dt { color: var(--muted); }
 dd { overflow-wrap: anywhere; }
 
+.horizon_foot { color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.horizon_foot .finish { flex: none; white-space: nowrap; }
+.to_fix, .measures .worse { color: var(--orange); }
+.measures { border-top: 1px solid var(--stroke); padding-top: .55rem; font-size: .83rem; }
+.measures .better { color: var(--green); }
+
 .schedule { padding-block: .2rem; }
 .schedule_row { display: flex; justify-content: space-between; gap: .5rem; padding-block: .55rem; }
 .schedule_row + .schedule_row { border-top: 1px solid var(--stroke); }

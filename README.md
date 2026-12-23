@@ -228,6 +228,17 @@ bash mobile/install.sh /path/to/openclaw.sqlite /path/to/openclaw-agent.sqlite
 
 It installs a LaunchAgent bound to your LAN interface with a generated bearer key (and optional Tailnet listener), shares the menu bar's live model sample without extra polling, and can show a **Learning & Hygiene** card (24h clean-run rate, benchmark score, and cleanup receipts): pass your assistant's root folder (the one holding `logs/run_metrics.jsonl`) as the fifth argument, after the interface and port: `bash mobile/install.sh CRON_DB SESSION_DB en0 8768 /path/to/assistant`.
 
+**Horizon** (Mac and phone) shows long tasks with a progress bar, the current step, open points and a finish time. Your assistant writes `state/horizon.json` in the same root folder; without the file there is no card:
+
+```json
+{"updatedAtMs": 1798039614333,
+ "tasks": [{"title": "Photo archive", "percent": 64, "state": "running", "step": "Albums sorted 32 of 50",
+            "toFix": 2, "etaMs": 1798045000000, "etaFor": "task"}],
+ "measures": [{"title": "Runs without friction", "baseline": 71, "now": 95, "unit": "%", "higherIsBetter": true, "since": "2026-10-01"}]}
+```
+
+`state` is `running`, `waiting`, `open` or `done`; only `done` shows 100%. `etaFor` is `task` or `step`. `measures` appear under Learning & Hygiene as first week → last 7 days. Fill the file from counted results, not estimates.
+
 The mobile **Power** card updates every second while you view the dashboard, including with the Mac panel closed. To update the companion after a release, rerun the install command with your existing arguments.
 
 ## Troubleshooting

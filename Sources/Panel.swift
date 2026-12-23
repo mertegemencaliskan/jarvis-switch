@@ -54,6 +54,10 @@ struct PanelView: View {
                               trailing: l.projectsTracked > 0 ? "\(l.projectsTracked) projects" : "\(l.windowHours)h")
                 learningCard(l)
             }
+            if let h = store.snap.horizon, !h.tasks.isEmpty {
+                SectionHeader(title: "Horizon", trailing: "\(h.tasks.filter { $0.state == "done" }.count) of \(h.tasks.count) done")
+                horizonCard(h)
+            }
             if store.resolved.offloadConfigured {
                 SectionHeader(title: "Pause")
                 pauseCard
@@ -315,6 +319,43 @@ struct PanelView: View {
                         title: "Auto-cleanup",
                         tint: .green,
                         trailing: "\(l.lastCleanupCount) quarantined · \(shortISODate(d))")
+            }
+            if let ms = store.snap.horizon?.measures, !ms.isEmpty {
+                Divider()
+                Text("First week" + (ms[0].since.map { " (from \(shortISODate($0)))" } ?? "") + " → last 7 days")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                ForEach(ms, id: \.title) { m in
+                    let color: Color = m.improved.map { $0 ? .green : .orange } ?? .secondary
+                    InfoRow(icon: m.now == m.baseline ? "equal" : m.now > m.baseline ? "arrow.up.right" : "arrow.down.right",
+                            title: m.title, tint: color, trailing: m.text, trailingColor: color)
+                }
+            }
+        }
+    }
+
+    // MARK: horizon
+
+    private func horizonCard(_ h: HorizonStatus) -> some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            Card {
+                ForEach(h.tasks, id: \.title) { t in
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(t.title).font(.system(size: 13)).lineLimit(1)
+                            if let g = t.goal { Badge(text: "goal " + g) }
+                            Spacer(minLength: 4)
+                            Text("\(t.percent)%").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                        }
+                        Meter(fraction: Double(t.percent) / 100, color: t.state == "done" ? .green : .blue)
+                        HStack(spacing: 6) {
+                            Text(t.step ?? "").lineLimit(1).minimumScaleFactor(0.8)
+                            if let n = t.toFix, n > 0 { Text("\(n) to fix").foregroundStyle(.orange).fixedSize() }
+                            Spacer(minLength: 4)
+                            Text(horizonFinish(t, stale: h.isStale(at: ctx.date), now: ctx.date)).fixedSize()
+                        }
+                        .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
             }
         }
     }

@@ -192,6 +192,7 @@ func streamCompanionStatus(cronDB: String, sessionDB: String) {
         }
         status.removeValue(forKey: "offload")
         status["schedule"] = schedule?.rows
+        status["horizon"] = probeHorizon(metricsDir: resolved.metricsDir).flatMap(horizonJSON)
         status["timezone"] = TimeZone.current.identifier
         status["sampledAtMs"] = Int64(snapshot.updatedAt.timeIntervalSince1970 * 1000)
         status["modelSampledAtMs"] = Int64((menuBar?.sampledAt ?? snapshot.updatedAt).timeIntervalSince1970 * 1000)

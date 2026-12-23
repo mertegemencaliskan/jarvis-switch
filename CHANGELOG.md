@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.12
+
+- New Horizon card on Mac and phone: long tasks with a progress bar, the current step, open points and a finish time that follows the measured speed. 100% appears only when a task is really finished.
+- Learning & Hygiene compares the first recorded week with the last 7 days, including measures that got worse.
+- Both read an optional `state/horizon.json` in the assistant's root folder; without it nothing changes.
+
 ## 0.5.11
 
 - Show the running session's own thinking level from its first run. Until OpenClaw had recorded the session's model, the panel showed the default level (often "Thinking off") instead.

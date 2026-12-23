@@ -170,5 +170,19 @@ do {
     check(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines) == "err-line", "runCommand stderr only")
 }
 
+do {
+    func h(_ t: String) -> HorizonStatus? { parseHorizon(Data("{\"updatedAtMs\":1000,\"tasks\":[\(t)]}".utf8)) }
+    let utc = TimeZone(identifier: "UTC")!, now = Date(timeIntervalSince1970: 1000)
+    check(h("{\"title\":\"A\",\"percent\":100,\"state\":\"running\"}")?.tasks[0].percent == 99, "horizon 100 % only when done")
+    check(h("{\"title\":\"A\",\"percent\":40,\"state\":\"done\"}")?.tasks[0].percent == 100, "horizon done is 100 %")
+    check(h("") == nil && parseHorizon(Data("{".utf8)) == nil, "horizon empty or broken file shows no card")
+    let t = h("{\"title\":\"A\",\"percent\":5,\"state\":\"running\",\"etaMs\":4600000,\"etaFor\":\"task\"}")!.tasks[0]
+    check(horizonFinish(t, stale: false, now: now, timeZone: utc) == "done ~01:16", "horizon finish time")
+    check(horizonFinish(t, stale: false, now: Date(timeIntervalSince1970: 9000), timeZone: utc) == "Working", "horizon passed time is not shown")
+    check(horizonFinish(t, stale: true, now: now, timeZone: utc) == "Not updated", "horizon stale")
+    let m = HorizonMeasure(title: "x", baseline: 31, now: 10, unit: "%", higherIsBetter: false, since: nil)
+    check(m.improved == true && m.text == "31% → 10%", "horizon lower can be better")
+}
+
 print(failures == 0 ? "\nAll core tests passed." : "\n\(failures) failure(s).")
 exit(failures == 0 ? 0 : 1)

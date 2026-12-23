@@ -57,6 +57,11 @@ func demoSnapshot() -> Snapshot {
     s.learning = LearningStatus(windowHours: 24, totalRuns: 42, cleanPercent: 95, frictionRuns: 2, failedRuns: 0,
                                 evalPassed: 12, evalTotal: 12, lastCleanupDate: "2026-11-22", lastCleanupCount: 6,
                                 projectsTracked: 3)
+    s.horizon = HorizonStatus(updatedAtMs: now.timeIntervalSince1970 * 1000, tasks: [
+        HorizonTask(title: "Photo archive", percent: 64, state: "running", step: "Albums sorted 32 of 50", goal: nil, toFix: 2,
+                    etaMs: (now.timeIntervalSince1970 + 5400) * 1000, etaFor: "task"),
+        HorizonTask(title: "Tax folder", percent: 100, state: "done", step: nil, goal: nil, toFix: 0, etaMs: nil, etaFor: nil),
+    ], measures: [HorizonMeasure(title: "Runs without friction", baseline: 71, now: 95, unit: "%", higherIsBetter: true, since: "2026-10-01")])
     s.active = ActiveModel(alias: "local/assistant_low", baseURL: nil, effort: "low", fromSession: true)
     s.updatedAt = now
     return s

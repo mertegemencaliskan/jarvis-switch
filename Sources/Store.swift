@@ -11,6 +11,7 @@ struct Snapshot {
     var memory: SystemMemory?
     var power: PowerStatus?
     var learning: LearningStatus?
+    var horizon: HorizonStatus?
     /// Tokens per second measured between the last two refreshes while the model was writing.
     var liveTokensPerSecond: Double?
     var updatedAt = Date.distantPast
@@ -259,6 +260,7 @@ final class Store: ObservableObject {
                 s.gateway = self.snap.gateway.live ? self.snap.gateway : s.gateway
                 if cronPath == nil { s.activity = self.snap.activity }
                 s.learning = self.snap.learning
+                s.horizon = self.snap.horizon
                 s.power = self.snap.power
                 self.snap = s
                 self.fastProbing = false
@@ -283,6 +285,7 @@ final class Store: ObservableObject {
             let gw = (wantGateway || wantReady) ? probeGateway(cfg.gatewayURL, withReadiness: wantReady) : prevGateway
             let cliAct: ActivityStatus? = wantCliJobs ? (gw.live ? probeActivity(cli: cfg.cli, env: cfg.cliEnv) : ActivityStatus()) : nil
             let learn: LearningStatus? = wantLearning ? probeLearning(metricsDir: cfg.metricsDir) : nil
+            let horizon: HorizonStatus? = wantLearning ? probeHorizon(metricsDir: cfg.metricsDir) : nil
             let storePath: String? = (wantStore && gw.live) ? sessionStorePath(cli: cfg.cli, env: cfg.cliEnv) : nil
             let latest: String? = wantUpdate ? latestReleaseTag(repo: repoSlug) : nil
             DispatchQueue.main.async {
@@ -295,6 +298,7 @@ final class Store: ObservableObject {
                     if wantReady { self.lastReadiness = now }
                 }
                 if let cliAct { s.activity = cliAct }
+                if wantLearning { s.horizon = horizon }
                 if let learn { s.learning = learn; self.lastJobs = now } else if wantCliJobs { self.lastJobs = now }
                 if wantStore {
                     self.lastSessionLookup = now

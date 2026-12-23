@@ -14,6 +14,7 @@ func probeOnce(_ r: Resolved, sampleSpeed: Bool = true) -> Snapshot {
     s.memory = systemMemory()
     s.power = samplePowerOnce(metricsDir: r.metricsDir)
     s.learning = probeLearning(metricsDir: r.metricsDir)
+    s.horizon = probeHorizon(metricsDir: r.metricsDir)
     s.updatedAt = Date()
     if sampleSpeed && s.model.requests.contains(where: { $0.phase == "decode" }) {
         Thread.sleep(forTimeInterval: 1)
@@ -170,6 +171,7 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         if let d = l.lastCleanupDate { lr["lastCleanupDate"] = d; lr["lastCleanupCount"] = l.lastCleanupCount }
         out["learning"] = lr
     }
+    if let h = s.horizon.flatMap(horizonJSON) { out["horizon"] = h }
 
     var off: [String: Any] = ["configured": offloadConfigured, "active": s.offload.active]
     if let v = s.offload.mode { off["mode"] = v }
@@ -276,6 +278,15 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         out.append("  \(l.totalRuns) runs · \(l.frictionRuns) friction · \(l.failedRuns) failed · \(l.cleanPercent)% clean")
         if let ep = l.evalPassed, let et = l.evalTotal { out.append("  RSI benchmark: \(ep)/\(et) offline tests") }
         if let d = l.lastCleanupDate { out.append("  Auto-cleanup: \(l.lastCleanupCount) quarantined · \(d)") }
+    }
+    if let h = s.horizon {
+        out.append("Horizon")
+        let now = Date()
+        for t in h.tasks {
+            let parts = [t.step, (t.toFix ?? 0) > 0 ? "\(t.toFix!) to fix" : nil, horizonFinish(t, stale: h.isStale(at: now), now: now)]
+            out.append("  \(t.title): \(t.percent)% · " + parts.compactMap { $0 }.joined(separator: " · "))
+        }
+        for m in h.measures ?? [] { out.append("  \(m.title): \(m.text)" + (m.improved.map { $0 ? " (better)" : " (worse)" } ?? "")) }
     }
     if offloadConfigured {
         out.append("Pause: " + (s.offload.active ? "paused" + (s.offload.mode.map { " (\($0))" } ?? "") : "available"))

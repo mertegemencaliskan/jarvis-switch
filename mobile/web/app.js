@@ -313,6 +313,58 @@ function recurrence(job, timezone) {
   return label + localZone;
 }
 
+function finishLabel(task, stale, now, timezone) {
+  if (task.state === "done") return "Done";
+  if (stale) return "Not updated";
+  if (task.state !== "running") return task.state === "open" ? "No fixed end" : "Waiting";
+  if (!(task.etaMs > now)) return "Working";
+  const day = (ms) => new Date(ms).toLocaleDateString("en-GB", { timeZone: timezone });
+  const time = new Date(task.etaMs).toLocaleString("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit",
+    ...(day(task.etaMs) === day(now) ? {} : { weekday: "short" }) });
+  return (task.etaFor === "task" ? "done ~" : "this step ~") + time;
+}
+
+let horizonSignature = "";
+function renderHorizon({ horizon, sampledAtMs, timezone }) {
+  const tasks = horizon?.tasks ?? [];
+  const measures = horizon?.measures ?? [];
+  const stale = sampledAtMs - horizon?.updatedAtMs > 40 * 60000;
+  const labels = tasks.map((task) => finishLabel(task, stale, sampledAtMs, timezone));
+  const signature = JSON.stringify([tasks, measures, labels]);
+  if (signature === horizonSignature) return;
+  horizonSignature = signature;
+  $("horizon_section").hidden = !tasks.length;
+  text("horizon_count", tasks.filter((task) => task.state === "done").length + " of " + tasks.length + " done");
+  $("horizon").replaceChildren(...tasks.map((task, index) => {
+    const row = element("div", "meter_group");
+    const head = element("div", "between");
+    const name = element("span", "", task.title + " ");
+    if (task.goal) name.append(element("span", "badge", "goal " + task.goal));
+    head.append(name, element("strong", "", task.percent + "%"));
+    const bar = element("div", "meter");
+    bar.setAttribute("aria-hidden", "true");
+    const fill = element("span", "");
+    fill.style.width = task.percent + "%";
+    fill.style.setProperty("--bar", task.state === "done" ? "var(--green)" : "var(--blue)");
+    bar.append(fill);
+    const foot = element("div", "between horizon_foot");
+    const step = element("span", "", task.step ?? "");
+    if (task.toFix > 0) step.append(element("span", "to_fix", (task.step ? " · " : "") + task.toFix + " to fix"));
+    foot.append(step, element("span", "finish", labels[index]));
+    row.append(head, bar, foot);
+    return row;
+  }));
+  const box = $("learning_measures");
+  box.hidden = !measures.length;
+  box.replaceChildren(element("span", "muted", "First week → last 7 days"), ...measures.map((measure) => {
+    const better = measure.now === measure.baseline ? "" : (measure.now > measure.baseline) === measure.higherIsBetter ? "better" : "worse";
+    const row = element("div", "between");
+    row.append(element("span", "", measure.title),
+      element("strong", better, measure.baseline + measure.unit + " → " + measure.now + measure.unit));
+    return row;
+  }));
+}
+
 let scheduleSignature = "";
 function renderSchedule(sample) {
   const { schedule, sampledAtMs, timezone, gateway } = sample;
@@ -390,6 +442,7 @@ function render(sample) {
   renderContext(sample.context, gateway.live);
   renderModel(sample);
   renderPower(sample.power, sample.model);
+  renderHorizon(sample);
   renderSchedule(sample);
   refreshLearning();
   text("freshness", "Live");
