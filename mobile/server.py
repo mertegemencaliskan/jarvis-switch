@@ -10,13 +10,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import ipaddress
 import json
+import mimetypes
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from assistant import Assistant, Refused  # noqa: E402
@@ -29,6 +31,7 @@ _TAILSCALE_CLI = (
 )
 _TAILSCALE_NAME_CACHE = {"ts": 0.0, "name": None}
 _TAILSCALE_LOCK = threading.Lock()
+PIECE = 8 * 1024 * 1024   # files arrive in pieces of this size, so there is no limit but the free space
 
 
 def tailscale_dns_name():
@@ -91,7 +94,7 @@ def host_allowlist(hosts, port=None):
 LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
-    **{f"/{name}.js": (f"{name}.js", "text/javascript; charset=utf-8") for name in ("app", "switch", "chat", "operator")},
+    **{f"/{name}.js": (f"{name}.js", "text/javascript; charset=utf-8") for name in ("app", "switch", "voice", "call", "chat", "operator")},
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/icon.png": ("icons/app.png", "image/png"),
@@ -209,6 +212,112 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.answer(HTTPStatus.OK if value is not None else HTTPStatus.NOT_FOUND, value)
 
+    def hand_over(self, look):
+        """A file of the conversation, straight from the disk. Interrupted downloads may carry on (Range)."""
+        chat = self.server.assistant.chat if self.server.tailnet_login and self.server.assistant else None
+        if chat is None or self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            self.send_body(HTTPStatus.FORBIDDEN)
+            return
+        query = dict(parse_qsl(urlsplit(self.path).query))
+        try:
+            path = chat.files.find(query.get("session"), query.get("side"), query.get("name"))
+            if look:
+                self.send_body(HTTPStatus.OK, chat.files.look(path).read_bytes(), "image/png")
+                return
+            source = path.open("rb")
+        except (Refused, OSError, subprocess.SubprocessError):
+            self.send_body(HTTPStatus.NOT_FOUND)
+            return
+        with source:
+            size = path.stat().st_size
+            first, last, wanted = 0, size - 1, re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+            if wanted and any(wanted.groups()):
+                if wanted[1]:
+                    first, last = int(wanted[1]), min(int(wanted[2] or last), last)
+                else:
+                    first = max(0, size - int(wanted[2]))
+                if first > last:
+                    self.send_body(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    return
+            else:
+                wanted = None
+            self.send_response(HTTPStatus.PARTIAL_CONTENT if wanted else HTTPStatus.OK)
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(last - first + 1))
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(path.name, safe=""))
+            self.send_header("Accept-Ranges", "bytes")
+            if wanted:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'")
+            self.end_headers()
+            source.seek(first)
+            left = last - first + 1
+            try:
+                while left:
+                    data = source.read(min(1 << 20, left))
+                    if not data:
+                        break
+                    self.wfile.write(data)
+                    left -= len(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def call(self):
+        """A voice call: checked here, then passed byte for byte to the voice server on this Mac."""
+        self.close_connection = True
+        host = self.headers.get("Host", "").strip().lower()
+        voice = self.server.assistant.voice if self.server.tailnet_login and self.server.assistant else None
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        if self.headers.get("Origin", "").lower() not in (f"http://{host}", f"https://{host}") or not re.fullmatch(r"[A-Za-z0-9+/=]{24}", key):
+            self.send_body(HTTPStatus.FORBIDDEN)
+            return
+        if voice is None:
+            self.send_body(HTTPStatus.NOT_FOUND)
+            return
+        try:
+            other = socket.create_connection(voice[:2], timeout=5)
+        except OSError:
+            self.send_body(HTTPStatus.BAD_GATEWAY)
+            return
+        other.sendall((f"GET {voice[2]} HTTP/1.1\r\nHost: {voice[0]}:{voice[1]}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        for side in (other, self.connection):
+            side.settimeout(None)
+            side.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+        def end():
+            for side in (other, self.connection):
+                try:
+                    side.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        def listen():
+            try:
+                while True:
+                    data = other.recv(65536)
+                    if not data:
+                        break
+                    self.connection.sendall(data)
+            except OSError:
+                pass
+            end()
+        back = threading.Thread(target=listen, name="jarvis-call", daemon=True)
+        back.start()
+        try:
+            while True:
+                data = self.rfile.read1(65536)
+                if not data:
+                    break
+                other.sendall(data)
+        except OSError:
+            pass
+        end()
+        back.join(5)
+        other.close()
+
     def do_POST(self):
         self.close_connection = True
         size = self.headers.get("Content-Length", "")
@@ -216,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(HTTPStatus.FORBIDDEN)
         elif not self.path.startswith(ACTING):
             self.send_body(HTTPStatus.NOT_FOUND)
-        elif not size.isdigit() or int(size) > 1_000_000:
+        elif not size.isdigit() or int(size) > (PIECE if self.path.startswith("/api/chat/upload?") else 1_000_000):
             self.send_body(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         else:
             self.act("POST", self.rfile.read(int(size)))
@@ -227,6 +336,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         path = urlsplit(self.path).path
+        if path == "/api/voice":
+            self.call()
+            return
+        if path in ("/api/chat/file", "/api/chat/look"):
+            self.hand_over(path.endswith("look"))
+            return
         if path.startswith(ACTING):
             self.act("GET")
             return

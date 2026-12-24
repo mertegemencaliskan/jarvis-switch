@@ -9,5 +9,6 @@
       {"name": "High", "thinking": "high"}
     ]
   },
+  "brain": ["~/Documents/My Obsidian Vault"],
   "operator": {"url": "http://127.0.0.1:18780", "kind": "command", "token_file": "~/.config/jarvis-operator/token"}
 }

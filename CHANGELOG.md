@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Call your assistant from the chat: voice to voice, with its brain on the screen. The notes of your Obsidian vault move with both voices, and the ones it talks about light up.
+- Steer while it works: send another message, another effort, or both. A message arrives at the next step; a new effort takes over as soon as the running step ends.
+- Files both ways, any type, as large as the free space allows. A broken connection carries on where it stopped. Nothing downloads until you tap it.
+- Operator is live: say it or type it, see every step as it happens, and hear the answer. One question allows a whole list of steps.
+
 ## 0.6.1
 
 - Jarvis App: pure black with white text, in the familiar Switch colours. Sharper to read, and black pixels cost an OLED phone no power.

@@ -6,8 +6,10 @@ import pathlib
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import assistant
@@ -37,8 +39,8 @@ class Worker:
     def poll(self):
         return self.code if self.done.is_set() else None
 
-    def wait(self):
-        self.done.wait(5)
+    def wait(self, timeout=5):
+        self.done.wait(timeout or 5)
         return self.code
 
 
@@ -47,7 +49,7 @@ class ChatTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder, self.calls, self.started = pathlib.Path(folder.name), [], []
-        self.answers = {"chat.history": {"messages": []}, "sessions.list": {"sessions": []}, "chat.abort": {"ok": True}}
+        self.answers = {"chat.history": {"messages": []}, "sessions.list": {"sessions": []}, "chat.abort": {"ok": True}, "chat.send": {"status": "started"}}
         self.worker = Worker()
         self.chat = self.make()
 
@@ -72,7 +74,7 @@ class ChatTests(unittest.TestCase):
     def test_question_never_appears_in_the_command_line_and_effort_is_kept(self):
         self.chat.send("$(rm -rf) secret", "High")
         command, question = self.started[0]
-        self.assertEqual(question, "$(rm -rf) secret")
+        self.assertTrue(question.startswith("$(rm -rf) secret\n\n[To give files back"))
         self.assertNotIn("secret", " ".join(command))
         self.assertEqual(command[command.index("--thinking") + 1], "high")
         self.assertEqual(self.make().saved["effort"], "High")
@@ -84,8 +86,90 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(view["busy"])
         self.assertEqual([m["who"] for m in view["messages"]], ["you", "jarvis"])
         self.assertIn("another job", view["waiting"])
+
+    def settle(self, ready):
+        for _ in range(60):
+            if ready():
+                return
+            time.sleep(0.05)
+        self.fail("it never happened")
+
+    def test_a_message_during_the_answer_steers_it(self):
+        self.chat.send("Hello", "Fast")
+        self.chat.send("Shorter please", "Fast")
+        name, params = [c for c in self.calls if c[0] == "chat.send"][0]
+        self.assertEqual((params["message"], params["queueMode"]), ("Shorter please", "steer"))
+        last = self.chat.view()["messages"][-1]
+        self.assertEqual((last["text"], last["waiting"]), ("Shorter please", True))
+        self.assertEqual(len(self.started), 1)
+
+    def test_another_effort_waits_for_the_running_step_and_then_carries_on(self):
+        self.worker.code = 1
+        self.answers["chat.history"] = {"messages": HISTORY["messages"][:2]}
+        self.chat.send("Hello", "Fast")
+        self.chat.send("", "High")
+        self.assertIn("High effort", self.chat.view()["waiting"])
+        time.sleep(0.3)
+        self.assertNotIn("chat.abort", [c[0] for c in self.calls])   # the clock is still being read
+        self.answers["chat.history"] = {"messages": HISTORY["messages"][:3]}
+        self.settle(lambda: "chat.abort" in [c[0] for c in self.calls])
+        first, self.worker = self.worker, Worker()
+        first.done.set()
+        self.settle(lambda: len(self.started) == 2)
+        command, text = self.started[1]
+        self.assertEqual(command[command.index("--thinking") + 1], "high")
+        carried = assistant.turns({"messages": HISTORY["messages"][:3] + [{"role": "user", "content": text, "timestamp": 5000}] + HISTORY["messages"][3:]})
+        self.assertEqual([m["who"] for m in carried], ["you", "jarvis"])   # one answer, not two
+        self.assertEqual((carried[1]["steps"][-1]["text"], carried[1]["text"]), ("Effort: High", "Noon."))
+
+    def test_another_effort_with_a_message_and_a_finished_answer(self):
+        self.answers["chat.history"] = {"messages": HISTORY["messages"][:2]}
+        self.chat.send("Hello", "Fast")
+        self.chat.send("Use the other clock", "High")
+        self.chat.send("", "Medium")   # the newest effort wins, the words stay
+        first, self.worker = self.worker, Worker()
+        first.done.set()
+        self.settle(lambda: len(self.started) == 2)
+        command, text = self.started[1]
+        self.assertEqual((command[command.index("--thinking") + 1], assistant.asked(text)["text"]), ("medium", "Use the other clock"))
+
+    def test_effort_alone_while_idle_is_only_remembered(self):
+        self.chat.send("", "High")
+        self.assertEqual((self.started, self.make().saved["effort"]), ([], "High"))
+
+    def test_files_arrive_in_pieces_whatever_their_type_and_name(self):
+        send = lambda at, body, number="abcdef12", name="../öz et.xyz", size=6: self.chat.files.upload(
+            self.chat.saved["session"], {"id": number, "name": name, "at": str(at), "size": str(size)}, body)
+        self.assertEqual(send(0, b"abc"), {"have": 3})
+        self.assertEqual(send(0, b"abc"), {"have": 3})     # sent twice after a broken connection: nothing is doubled
+        done = send(3, b"def")
+        self.assertEqual(done, send(3, b"def"))
+        self.assertNotIn("/", done["file"])
+        self.assertEqual(self.chat.files.find(self.chat.saved["session"], "in", done["file"]).read_bytes(), b"abcdef")
+        self.assertNotEqual(send(0, b"abcdef", "abcdef34")["file"], done["file"])   # same name, both are kept
+        self.assertEqual(send(0, b"", "abcdef56", "README", 0)["file"], "README")
+        self.chat.send("", "Medium", [done["file"]])
+        sent = assistant.asked(self.started[0][1])
+        self.assertEqual((sent["text"], [(f["name"], f["size"]) for f in sent["files"]]), ("", [(done["file"], 6)]))
         with self.assertRaises(assistant.Refused):
-            self.chat.send("Second", "Fast")
+            self.chat.send("x", "Medium", ["../../chat.json"])
+
+    def test_a_file_from_jarvis_hangs_on_his_answer_and_nothing_else_can_be_reached(self):
+        self.answers["chat.history"] = HISTORY
+        session = self.chat.saved["session"]
+        out = self.chat.files.folder(session, "out")
+        (out / "plan.pdf").write_bytes(b"x" * 2000)
+        (out / "trick").symlink_to("/etc/hosts")
+        self.assertEqual([f["name"] for f in self.chat.view()["messages"][-1]["files"]], ["plan.pdf"])
+        for wrong in ("trick", "../in", "..", ".", "", None, "/etc/hosts", ".looks"):
+            with self.assertRaises(assistant.Refused):
+                self.chat.files.find(session, "out", wrong)
+        with self.assertRaises(assistant.Refused):
+            self.chat.files.find("../state", "out", "plan.pdf")
+
+    def test_a_full_disk_is_told(self):
+        with unittest.mock.patch.object(assistant, "KEEP_FREE", 10**18), self.assertRaises(assistant.Refused):
+            self.chat.files.upload(self.chat.saved["session"], {"id": "abcdef12", "name": "a", "at": "0", "size": "3"}, b"abc")
 
     def test_live_text_and_plan(self):
         self.answers["chat.history"] = {**HISTORY, "messages": HISTORY["messages"][:3],
@@ -150,6 +234,7 @@ class AccessTests(unittest.TestCase):
         web.allowed_hosts, web.tailnet_login, web.token = {HOST}, login, "k" * 43
         web.assets, web.monitor = pathlib.Path(server.__file__).parent / "web", None
         web.assistant = types.SimpleNamespace(handle=lambda *a: self.asked.append(a) or {"ok": True})
+        self.web = web
         threading.Thread(target=web.serve_forever, daemon=True).start()
         self.addCleanup(web.server_close)
         self.addCleanup(web.shutdown)
@@ -172,6 +257,29 @@ class AccessTests(unittest.TestCase):
             for path in ("/api/chat/send", "/api/operator/command"):
                 self.assertEqual(self.ask(port, headers, path=path), 403, (name, value))
         self.assertEqual(len(self.asked), 1)
+
+    def test_files_and_calls_answer_only_the_owner_on_our_own_page(self):
+        port, folder = self.serve(), tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # The test's access server gets real files, but no voice server.
+        files = assistant.Files(folder.name)
+        (files.folder("app-1", "out") / "a b.bin").write_bytes(b"0123456789")
+        web = self.web
+        web.assistant.chat, web.assistant.voice = types.SimpleNamespace(files=files), None
+        path = "/api/chat/file?session=app-1&side=out&name=a%20b.bin"
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", path, None, {**GOOD, "Range": "bytes=4-"})
+        r = c.getresponse()
+        self.assertEqual((r.status, r.read(), r.getheader("Content-Range")), (206, b"456789", "bytes 4-9/10"))
+        self.assertIn("attachment", r.getheader("Content-Disposition"))
+        c.close()
+        for headers in ({**GOOD, "Tailscale-User-Login": "guest@example.com"}, {**GOOD, "Sec-Fetch-Site": "cross-site"}):
+            self.assertEqual(self.ask(port, headers, "GET", path), 403)
+        self.assertEqual(self.ask(port, GOOD, "GET", path.replace("a%20b.bin", "..%2F..%2Fx")), 404)
+        call = {**GOOD, "Sec-WebSocket-Key": "A" * 22 + "=="}
+        self.assertEqual(self.ask(port, call, "GET", "/api/voice"), 404)
+        for name, value in (("Origin", "https://evil.example"), ("Tailscale-User-Login", "guest@example.com")):
+            self.assertEqual(self.ask(port, {**call, name: value}, "GET", "/api/voice"), 403)
 
     def test_wifi_visitors_cannot_chat_even_with_the_viewing_key(self):
         port = self.serve(login=None)

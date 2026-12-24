@@ -29,6 +29,7 @@ function morph(old, fresh) {
   if (old.className !== fresh.className) old.className = fresh.className;
   if (old.title !== fresh.title) old.title = fresh.title;
   if (old.style.cssText !== fresh.style.cssText) old.style.cssText = fresh.style.cssText;
+  for (const name of ["href", "src", "download"]) if (old.getAttribute(name) !== fresh.getAttribute(name)) { if (fresh.hasAttribute(name)) old.setAttribute(name, fresh.getAttribute(name)); else old.removeAttribute(name); }
   const was = [...old.childNodes], now = [...fresh.childNodes];
   now.forEach((child, index) => (was[index] ? morph(was[index], child) : old.append(child)));
   was.slice(now.length).forEach((child) => child.remove());

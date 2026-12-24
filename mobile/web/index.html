@@ -34,8 +34,11 @@
   <main id="chat" hidden>
     <div id="messages"></div>
     <form id="composer">
+      <div id="files"></div>
+      <button id="attach" class="round quiet" type="button" aria-label="Add files"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><input id="picker" type="file" multiple hidden>
       <textarea id="question" rows="1" placeholder="Message Jarvis" aria-label="Message Jarvis"></textarea>
       <button id="send" class="round" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <button id="dial" class="round plain" type="button" aria-label="Call Jarvis" hidden><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
       <button id="stop" class="round halt" type="button" aria-label="Stop" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
       <div class="under"><div id="efforts" class="choice small" role="group" aria-label="Effort"></div><span id="context"></span></div>
     </form>
@@ -47,25 +50,39 @@
     <footer id="freshness"></footer>
   </main>
 
-  <main id="operator" class="panel" hidden>
-    <button id="look" type="button"><canvas id="screen" hidden></canvas><span>Show the screen</span></button>
-    <div id="targets" class="choice" role="group" aria-label="Computer">
-      <button type="button" data-value="auto" aria-pressed="true">Auto</button><button type="button" data-value="mac">Mac</button><button type="button" data-value="pc">PC</button>
+  <main id="operator" hidden>
+    <button id="look" type="button"><canvas id="screen" hidden></canvas><span>Looking…</span></button>
+    <div id="log" aria-live="polite"><p class="hint">Tell your Mac what to do.</p></div>
+    <div id="approval" hidden><p id="wish"></p><button id="yes" type="button">Allow</button><button id="no" type="button">Don't</button></div>
+    <div class="pickers">
+      <div id="targets" class="choice" role="group" aria-label="Computer">
+        <button type="button" data-value="auto" aria-pressed="true">Auto</button><button type="button" data-value="mac">Mac</button><button type="button" data-value="pc">PC</button>
+      </div>
+      <div id="modes" class="choice" role="group" aria-label="What it may do">
+        <button type="button" data-value="dry_run" aria-pressed="true">Plan</button><button type="button" data-value="guide">Guide</button><button type="button" data-value="drive">Do it</button>
+      </div>
     </div>
-    <div id="modes" class="choice" role="group" aria-label="What it may do">
-      <button type="button" data-value="dry_run" aria-pressed="true">Plan</button><button type="button" data-value="guide">Show me</button><button type="button" data-value="drive">Do it</button>
+    <form id="order"><input id="wanted" placeholder="Open Safari" aria-label="Command" autocomplete="off" enterkeyhint="go"><button class="round" aria-label="Run"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+    <div class="live">
+      <button id="aloud" class="round plain" type="button" aria-label="Jarvis speaks" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="waves" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+      <button id="talk" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span>Talk</span></button>
+      <button id="halt" class="round halt" type="button" aria-label="Stop everything"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
     </div>
-    <div class="card">
-      <p id="reply" aria-live="polite">What should your Mac do?</p>
-      <ol id="actions"></ol>
-      <div id="approval" hidden><p id="wish"></p><button id="yes" type="button">Allow</button><button id="no" type="button">Don't</button></div>
-    </div>
-    <form id="order"><input id="wanted" placeholder="Open Safari" aria-label="Command" autocomplete="off"><button class="round" aria-label="Run"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
-    <button id="hold" type="button" hidden>Hold to talk</button>
-    <button id="halt" type="button">Stop everything</button>
   </main>
 
+  <section id="call" role="dialog" aria-label="Call with Jarvis" hidden>
+    <canvas id="brain"></canvas>
+    <p id="mood" role="status"></p>
+    <div id="subtitles" aria-live="polite"></div>
+    <div class="live">
+      <button id="mute" class="round plain" type="button" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path class="off" d="M4 4l16 16"/></svg></button>
+      <button id="hangup" class="round halt" type="button" aria-label="Hang up"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </section>
+
   <script src="/app.js"></script>
+  <script src="/voice.js"></script>
+  <script src="/call.js"></script>
   <script src="/chat.js"></script>
   <script src="/switch.js"></script>
   <script src="/operator.js"></script>

@@ -1,110 +1,158 @@
 "use strict";
 
-// Tell the Mac what to do. It plans first and asks before anything risky.
+// Say it or type it: your words appear at once, every step as it happens, and Jarvis answers aloud.
+// Risky steps wait for a tap; a voice in the room can never allow one.
 
 (() => {
-let target = "auto", mode = "dry_run", turn = 0, waiting = null, capture = null;
-const say = (text) => { $("reply").textContent = text; };
-function approval(id, text) { waiting = id ?? null; $("approval").hidden = !waiting; $("wish").textContent = text ?? ""; }
+let target = "auto", mode = "drive", turn = 0, waiting = null, shown = false, timer = null, picture = "", asleep = false;
+let sound = null, talking = false, aloud = true, working = false, next = null;
+try { aloud = localStorage.getItem("aloud") !== "no"; } catch { /* private browsing */ }
+try { mode = localStorage.getItem("mode") ?? mode; } catch { /* private browsing */ }
 
-async function screen(device = target, box) {
-  const mine = turn, canvas = $("screen");
+const DOING = { open: "Open", close: "Close", focus: "Go to", type: "Type", press: "Press", click: "Click", click_elem: "Click", scroll: "Scroll", drag: "Drag", highlight: "Show", confirm: "Ask" };
+/** 'open "Notes"' reads "Open Notes". Waiting and closing words are not steps. */
+function plain(line) {
+  const [, verb, rest] = line.match(/^(\w+) ?(.*)$/s) ?? [];
+  if (!DOING[verb]) return /^(wait|done|say)$/.test(verb) ? "" : line;
+  if (verb === "press") return "Press " + rest.replaceAll("+", " ");
+  const words = rest.match(/"((?:[^"\\]|\\.)*)"/)?.[1].replace(/\\(.)/g, "$1") ?? "";
+  return (DOING[verb] + " " + words).trim();
+}
+function log(who, text, steps = []) {
+  const box = $("log");
+  if (box.querySelector(".hint")) box.replaceChildren();
+  const node = element("div", who, element("p", "", text), element("ol", "", ...steps.map((s) => element("li", "", s))));
+  box.append(node);
+  while (box.children.length > 12) box.firstElementChild.remove();
+  box.scrollTop = box.scrollHeight;
+  return { set(value, now) {
+    node.firstElementChild.textContent = value;
+    if (now) node.lastElementChild.replaceChildren(...now.map((s) => element("li", "", s)));
+    box.scrollTop = box.scrollHeight;
+  } };
+}
+/** One question for every step that is left; all of them are on the screen above it. */
+function approval(id, lines = []) {
+  const steps = lines.map(plain).filter(Boolean);
+  waiting = id ?? null; $("approval").hidden = !waiting;
+  $("wish").textContent = steps.length > 1 ? `Allow these ${steps.length} steps?` : (steps[0] ?? "Go on") + "?";
+}
+
+async function say(text, mine) {
+  if (!aloud || !text) return;
+  sound ??= new Sound();
+  try { const { pcm } = await ask("/api/operator/say", { text }); if (mine === turn && aloud && pcm) sound.play(unpack(pcm)); } catch { /* the text is there */ }
+}
+async function look(box) {
+  clearTimeout(timer);
+  if (!shown) return;
+  const canvas = $("screen"), draw = canvas.getContext("2d");
   try {
-    const shot = await ask("/api/operator/screen?target=" + (device === "pc" ? "pc" : "mac"));
-    const image = new Image();
-    image.src = "data:image/jpeg;base64," + shot.jpeg;
-    await image.decode();
-    if (mine !== turn) return;
-    const draw = canvas.getContext("2d");
-    canvas.width = shot.width; canvas.height = shot.height;
-    draw.drawImage(image, 0, 0, shot.width, shot.height);
-    if (box) { draw.strokeStyle = "#ffd60a"; draw.lineWidth = 7; draw.strokeRect(...box.slice(0, 4)); }
-    const tiny = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-    tiny.drawImage(image, 0, 0, 32, 20);
-    if (!tiny.getImageData(0, 0, 32, 20).data.some((v, i) => i % 4 < 3 && v > 12)) throw Error("The screen is asleep");
+    const shot = await ask("/api/operator/screen?target=" + (target === "pc" ? "pc" : "mac"));
+    if (shot.jpeg !== picture || box) {
+      picture = shot.jpeg;
+      const image = new Image(), tiny = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      image.src = "data:image/jpeg;base64," + shot.jpeg;
+      await image.decode();
+      tiny.drawImage(image, 0, 0, 32, 20);
+      asleep = !tiny.getImageData(0, 0, 32, 20).data.some((v, i) => i % 4 < 3 && v > 12);
+      if (asleep) throw Error("Tap to wake the screen");
+      canvas.width = shot.width; canvas.height = shot.height;
+      draw.drawImage(image, 0, 0, shot.width, shot.height);
+      if (box) { draw.strokeStyle = "#ffd60a"; draw.lineWidth = 7; draw.strokeRect(...box.slice(0, 4)); }
+    } else if (asleep) throw Error("Tap to wake the screen");
     canvas.hidden = false; $("look").classList.add("seen");
-  } catch (error) { canvas.hidden = true; $("look").classList.remove("seen"); $("look").lastElementChild.textContent = error.message; }
+  } catch (error) { canvas.hidden = true; $("look").classList.remove("seen"); $("look").lastElementChild.textContent = error.message; if (!asleep) picture = ""; }
+  clearTimeout(timer);
+  if (shown) timer = setTimeout(look, box ? 5000 : $("look").classList.contains("seen") ? 900 : 4000);
 }
-async function run(path, body, type) {
+
+async function run(path, body, text) {
+  if (/^(stop|abort|dur)[.! ]*$/i.test(text ?? "")) { if (text) log("me", text); stop(); return; }
+  if (working) { next = [path, body, text]; if (text) log("me", text); return; }
   const mine = ++turn;
-  approval(); say("Working…");
+  if (text && !body.queued) log("me", text);
+  delete body.queued;
+  approval(); sound?.quiet(); working = true;
+  const reply = log("jarvis", "Working…");
+  const watch = setInterval(async () => { try { const now = await ask("/api/operator/live"); if (mine === turn && working && now.busy) reply.set("Working…", now.actions.map(plain).filter(Boolean)); } catch { /* the answer comes anyway */ } }, 350);
   try {
-    const result = await ask("/api/operator/" + path, body, type);
+    const result = await ask("/api/operator/" + path, body);
     if (mine !== turn) return;
-    const steps = (result.actions ?? []).map((a) => a.line ?? a);
-    say(result.reply);
-    show("actions", ...steps.map((s) => element("li", "", s)));
-    if (result.pending_confirmation) approval(result.pending_confirmation, steps.at(-1));
-    screen(result.target, result.highlight);
-  } catch (error) { if (mine === turn) say(error.message); }
+    const lines = (result.actions ?? []).map((a) => a.line ?? a), steps = lines.map(plain).filter(Boolean);
+    let words = result.reply.replace(/^Dry run\. /, "").replace(/^(Executed|Approved)$/, "Done.");
+    if (/^(Plan ready|Preview)\.?$/.test(words)) words = "I would do this.";
+    if (result.pending_confirmation) { words = "May I?"; approval(result.pending_confirmation, result.pending_steps ?? lines.slice(-1)); }
+    reply.set(words, steps);
+    say(steps.length === 1 && words !== "Done." ? words + " " + steps[0] + "." : words, mine);
+    look(result.highlight);
+  } catch (error) { if (mine === turn) reply.set(error.message); }
+  finally {
+    clearInterval(watch);
+    if (mine === turn) working = false;
+    if (mine === turn && next) { const [p, b, t] = next; next = null; run(p, { ...b, queued: true }, t); }
+  }
 }
-for (const [name, set] of [["targets", (v) => { target = v; turn++; screen(); }], ["modes", (v) => { mode = v; }]]) {
+const command = (text) => run("command", { text, target, mode }, text);
+async function stop() {
+  turn++; working = false; next = null; approval(); sound?.quiet();
+  const reply = log("jarvis", "Stopping…");
+  try { reply.set((await ask("/api/operator/abort", {})).reply ?? "Stopped."); } catch { reply.set("STOP did not reach the Mac."); }
+}
+
+function mood(text) { $("talk").lastElementChild.textContent = text; }
+function silent() { talking = false; sound?.deaf(); $("talk").setAttribute("aria-pressed", "false"); mood("Talk"); }
+async function talk() {
+  if (talking) { silent(); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { log("jarvis", "Talking needs the https address of this app."); return; }
+  talking = true;
+  sound ??= new Sound();
+  $("talk").setAttribute("aria-pressed", "true"); mood("Listening");
+  try {
+    await sound.listen(sentences(sound, async (words) => {
+      mood("One moment");
+      try { const { text } = await ask("/api/operator/hear", words, "audio/pcm"); if (text?.trim() && talking) command(text.trim()); }
+      catch (error) { log("jarvis", error.message); }
+      if (talking) mood("Listening");
+    }, (on) => { if (talking) mood(on ? "Hearing you" : "Listening"); }));
+    if (!talking) sound.deaf();
+  } catch { silent(); log("jarvis", "Allow the microphone first."); }
+}
+
+for (const [name, set] of [["targets", (v) => { target = v; picture = ""; look(); }], ["modes", (v) => { mode = v; try { localStorage.setItem("mode", v); } catch { /* private browsing */ } }]]) {
   for (const b of $(name).children) b.onclick = () => { choice(name, b.dataset.value); set(b.dataset.value); };
 }
-$("look").onclick = () => screen();
+choice("modes", mode);
+$("look").onclick = async () => { if (asleep) { try { await ask("/api/operator/wake", {}); } catch { /* shown by the picture */ } setTimeout(look, 1200); } else look(); };
 $("order").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = $("wanted").value.trim();
-  if (text) run("command", { text, target, mode });
+  if (!text) return;
+  if (aloud) sound ??= new Sound();
+  $("wanted").value = "";
+  command(text);
 });
 $("yes").onclick = () => run("confirm", { id: waiting, approve: true });
 $("no").onclick = () => run("confirm", { id: waiting, approve: false });
-$("halt").onclick = async () => {
-  turn++; release(false); approval(); say("Stopping…");
-  try { const r = await ask("/api/operator/abort", {}); say(r.reply ?? "Stopped."); } catch { say("STOP did not reach the Mac."); }
+$("halt").onclick = stop;
+$("talk").onclick = talk;
+$("aloud").setAttribute("aria-pressed", aloud);
+$("aloud").onclick = () => {
+  aloud = !aloud;
+  if (!aloud) sound?.quiet();
+  $("aloud").setAttribute("aria-pressed", aloud);
+  try { localStorage.setItem("aloud", aloud ? "yes" : "no"); } catch { /* private browsing */ }
 };
-
-// Hold to talk: needs the https address. The Mac writes down the words itself; nothing goes to a cloud.
-const hold = $("hold");
-hold.hidden = !navigator.mediaDevices?.getUserMedia;
-function to16k(input, rate) {
-  const step = rate / 16000, out = new Int16Array(Math.floor(input.length / step));
-  for (let i = 0; i < out.length; i++) {
-    const from = Math.floor(i * step), to = Math.max(from + 1, Math.floor((i + 1) * step));
-    let sum = 0;
-    for (let k = from; k < to; k++) sum += input[k] ?? 0;
-    out[i] = Math.max(-1, Math.min(1, sum / (to - from))) * 32767;
-  }
-  return out;
-}
-function release(send) {
-  const c = capture;
-  if (!c) return;
-  capture = null;
-  clearTimeout(c.timer);
-  c.node?.disconnect(); c.audio.close(); c.stream?.getTracks().forEach((t) => t.stop());
-  hold.textContent = "Hold to talk";
-  if (send && c.parts.length) run("command?target=" + target + "&mode=" + mode, new Blob(c.parts), "audio/pcm");
-}
-hold.addEventListener("pointerdown", async (event) => {
-  event.preventDefault();
-  if (capture) return;
-  hold.setPointerCapture(event.pointerId);
-  const c = capture = { parts: [], audio: new AudioContext() };
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    if (capture !== c) { stream.getTracks().forEach((t) => t.stop()); return; }
-    c.stream = stream;
-    c.node = c.audio.createScriptProcessor(2048, 1, 1);
-    c.audio.createMediaStreamSource(stream).connect(c.node);
-    c.node.connect(c.audio.destination);
-    c.node.onaudioprocess = (e) => c.parts.push(to16k(e.inputBuffer.getChannelData(0), c.audio.sampleRate));
-    hold.textContent = "Listening…";
-    c.timer = setTimeout(() => release(true), 28000);
-  } catch { release(false); say("Allow the microphone first."); }
-});
-hold.addEventListener("pointerup", () => release(true));
-hold.addEventListener("pointercancel", () => release(false));
 
 pages.operator = {
   async open() {
-    screen();
+    shown = true; look();
     try {
       const now = await ask("/api/operator/status"), first = now.pending?.[0];
-      if (first) approval(first.id, first.line);
-      if ($("reply").dataset.down) { say("What should your Mac do?"); delete $("reply").dataset.down; }
-    } catch (error) { say(error.message); $("reply").dataset.down = "1"; }
+      $("talk").hidden = $("aloud").hidden = now.talk === false;
+      if (first && !waiting) approval(first.id, first.steps ?? [first.line]);
+    } catch (error) { if (shown) log("jarvis", error.message); }
   },
-  close() { release(false); },
+  close() { shown = false; clearTimeout(timer); silent(); sound?.close(); sound = null; },
 };
 })();
