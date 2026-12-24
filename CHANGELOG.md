@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.13
+
+- Battery power comes from the battery's own sensor. The old value (adapter minus system) showed 12 to 26 W of battery use while the battery really gave about 3 W.
+- CPU power is an average over 12 seconds. macOS reports CPU energy in lumps about every 5 seconds, which read as spikes of 40 W and gaps.
+- `scripts/update_both.sh` updates the menu-bar app and the phone companion together and checks that they match.
+
 ## 0.5.12
 
 - New Horizon card on Mac and phone: long tasks with a progress bar, the current step, open points and a finish time that follows the measured speed. 100% appears only when a task is really finished.

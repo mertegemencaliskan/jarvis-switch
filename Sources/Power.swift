@@ -174,6 +174,7 @@ private struct SMCPowerReading {
     var adapterWatts: Double?   // PDTR: DC-In adapter delivery
     var socWatts: Double?       // PHPC: SoC package power
     var thermalWatts: Double?   // PTHS: thermal subsystem power
+    var batteryWatts: Double?   // B0AC × B0AV: measured battery current × voltage, negative = the battery helps
     var anyWorked: Bool { systemWatts != nil || adapterWatts != nil || socWatts != nil }
 }
 
@@ -194,7 +195,7 @@ private func readSMCPower() -> SMCPowerReading {
     let commandOffset = 42
     let bytesOffset = 48
 
-    func readFloatKey(_ fourCC: UInt32) -> Double? {
+    func readKey(_ fourCC: UInt32, size expected: Int) -> [UInt8]? {
         var input = [UInt8](repeating: 0, count: size)
         var output = input
         func putWord(_ value: UInt32, at offset: Int) {
@@ -211,10 +212,14 @@ private func readSMCPower() -> SMCPowerReading {
             return status == kIOReturnSuccess && count == size && output[resultOffset] == 0
         }
         putWord(fourCC, at: 0)
-        guard call(9), output[keyInfoSizeOffset..<(keyInfoSizeOffset + 4)].elementsEqual([4, 0, 0, 0]) else { return nil }
-        putWord(4, at: keyInfoSizeOffset)
+        guard call(9), output[keyInfoSizeOffset..<(keyInfoSizeOffset + 4)].elementsEqual([UInt8(expected), 0, 0, 0]) else { return nil }
+        putWord(UInt32(expected), at: keyInfoSizeOffset)
         guard call(5) else { return nil }
-        let bits = output[bytesOffset..<(bytesOffset + 4)].enumerated().reduce(UInt32(0)) {
+        return Array(output[bytesOffset..<(bytesOffset + expected)])
+    }
+    func readFloatKey(_ fourCC: UInt32) -> Double? {
+        guard let bytes = readKey(fourCC, size: 4) else { return nil }
+        let bits = bytes.enumerated().reduce(UInt32(0)) {
             $0 | (UInt32($1.element) << (8 * $1.offset))
         }
         let watts = Double(Float(bitPattern: bits))
@@ -226,6 +231,9 @@ private func readSMCPower() -> SMCPowerReading {
     out.adapterWatts = readFloatKey(0x50445452)  // PDTR
     out.socWatts = readFloatKey(0x50485043)      // PHPC
     out.thermalWatts = readFloatKey(0x50544853)  // PTHS
+    if let mA = readKey(0x42304143, size: 2), let mV = readKey(0x42304156, size: 2) {  // B0AC (signed), B0AV
+        out.batteryWatts = signedWattsInRange(batteryWatts(currentBytes: mA, voltageBytes: mV))
+    }
     return out
 }
 
@@ -283,11 +291,11 @@ private func readTelemetry(external: Bool, trySMC: Bool) -> TelemetryReading {
     if external, out.adapterWatts == nil { out.adapterWatts = regAdapterW }
     if out.source == nil, (out.systemWatts != nil || out.adapterWatts != nil) { out.source = "iokit" }
 
-    // Instantaneous battery net power: on AC, AppleSmartBattery PowerTelemetryData lags 15-30s in
-    // BOTH directions (slow to show sudden bursts AND slow to clear past discharge after load drops).
-    // Near the adapter ceiling (>= 80% rated adapter W), compute instant assist from PDTR - PSTR;
-    // below the ceiling when live PDTR already covers PSTR, clear stale negative registry discharge.
-    if external {
+    // The battery's own sensor decides. Adapter minus system is only a fallback: the adapter value is smoothed and the
+    // system value is not, so their difference showed 12 to 26 W of battery use while the battery really gave 3 W.
+    if let measured = smc.batteryWatts {
+        out.batteryWatts = measured
+    } else if external {
         let acFloor = Double(out.adapterMaxWatts ?? 94) * 0.80
         if let sys = smc.systemWatts, let ad = smc.adapterWatts, sys >= acFloor, sys > ad + 2.5 {
             out.batteryWatts = signedWattsInRange(ad - sys)
@@ -346,6 +354,8 @@ private final class EnergySampler {
     private let subscription: CFTypeRef
     private let channels: CFMutableDictionary
     private var previous: (data: CFDictionary, uptime: TimeInterval)?
+    private var cpuWindow = EnergyWindow()
+    private(set) var answered = false   // the counters could be read, even if nothing used power
     private let units = ["j": 1.0, "joule": 1.0, "mj": 1e-3, "millijoule": 1e-3,
                          "uj": 1e-6, "µj": 1e-6, "μj": 1e-6, "microjoule": 1e-6,
                          "nj": 1e-9, "nanojoule": 1e-9]
@@ -366,6 +376,7 @@ private final class EnergySampler {
     }
 
     func sample() -> (cpu: Double?, gpu: Double?) {
+        answered = false
         let handle = Unmanaged.passUnretained(subscription).toOpaque()
         guard let latest = api.capture(handle, channels, nil)?.takeRetainedValue() else { return (nil, nil) }
         let uptime = ProcessInfo.processInfo.systemUptime
@@ -377,8 +388,10 @@ private final class EnergySampler {
               let change = api.delta(preceding.data, latest, nil)?.takeRetainedValue() as? [String: Any],
               let entries = change["IOReportChannels"] as? [NSDictionary] else { return (nil, nil) }
 
+        answered = !entries.isEmpty
         var totals: [String: Double] = [:]
         var dies: [String: Double] = [:]
+        var cpuJoules = 0.0, cpuDieJoules = 0.0
         for entry in entries {
             let channel = entry as CFDictionary
             guard let name = api.name(channel)?.takeUnretainedValue() as String?,
@@ -387,11 +400,15 @@ private final class EnergySampler {
                   let scale = units[unit.lowercased()] else { continue }
             let count = api.value(channel, nil)
             guard count > 0 else { continue }  // Some hosts expose counters that do not advance.
+            if key == "CPU Energy" {
+                if name == key { cpuJoules += Double(count) * scale } else if name.hasPrefix("DIE") { cpuDieJoules += Double(count) * scale }
+                continue
+            }
             let watts = Double(count) * scale / elapsed
             if name == key { totals[key] = watts }
             else if name.hasPrefix("DIE") { dies[key, default: 0] += watts }
         }
-        return (wattsInRange(totals["CPU Energy"] ?? dies["CPU Energy"]),
+        return (wattsInRange(cpuWindow.add(joules: cpuJoules > 0 ? cpuJoules : cpuDieJoules, from: preceding.uptime, to: uptime)),
                 wattsInRange(totals["GPU Energy"] ?? dies["GPU Energy"]))
     }
 }
@@ -523,7 +540,7 @@ final class PowerSampler {
             if let energy {
                 (status.cpuWatts, status.gpuWatts) = energy.sample()
             }
-            if status.cpuWatts == nil && status.gpuWatts == nil {
+            if energy?.answered != true {
                 energyFailures += 1
                 if energyFailures == 3 { energy = nil }
             } else {

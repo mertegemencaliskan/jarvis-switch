@@ -184,5 +184,19 @@ do {
     check(m.improved == true && m.text == "31% → 10%", "horizon lower can be better")
 }
 
+do {
+    // -737 mA × 13072 mV, read from a real Mac while the adapter carried 84.7 W
+    check(abs((batteryWatts(currentBytes: [0x1F, 0xFD], voltageBytes: [0x10, 0x33]) ?? 0) + 9.634) < 0.01, "battery sensor is signed")
+    check(batteryWatts(currentBytes: [0, 0], voltageBytes: [0, 0]) == nil && batteryWatts(currentBytes: [1], voltageBytes: [1, 2]) == nil, "battery sensor missing")
+    // energy arrives in lumps of 22 J every 5.5 s = 4 W
+    var w = EnergyWindow(), seen: [Double] = []
+    for i in 0..<120 { let t = Double(i) * 0.5; if let v = w.add(joules: i % 11 == 0 ? 22 : 0, from: t, to: t + 0.5) { seen.append(v) } }
+    check(seen.count > 90 && seen.allSatisfy { $0 > 3 && $0 < 6 }, "cpu lumps become a steady average")
+    check(w.add(joules: 5, from: 200, to: 201) == nil, "cpu average starts again after sleep")
+    var z = EnergyWindow(); var last: Double? = 1
+    for i in 0..<40 { last = z.add(joules: 0, from: Double(i), to: Double(i + 1)) }
+    check(last == nil, "a counter that never moves shows nothing")
+}
+
 print(failures == 0 ? "\nAll core tests passed." : "\n\(failures) failure(s).")
 exit(failures == 0 ? 0 : 1)

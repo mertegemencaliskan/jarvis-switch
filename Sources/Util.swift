@@ -178,3 +178,26 @@ func fmtW(_ w: Double?) -> String {
     guard let w = w else { return "—" }
     return w >= 10 ? String(format: "%.0f W", w) : String(format: "%.1f W", w)
 }
+
+/// Battery power from the SMC's raw little-endian bytes: signed mA × mV. Negative while the battery supplies power.
+func batteryWatts(currentBytes c: [UInt8], voltageBytes v: [UInt8]) -> Double? {
+    guard c.count == 2, v.count == 2 else { return nil }
+    let mA = Int16(bitPattern: UInt16(c[0]) | UInt16(c[1]) << 8), mV = UInt16(v[0]) | UInt16(v[1]) << 8
+    return mV > 0 ? Double(mA) * Double(mV) / 1_000_000 : nil
+}
+
+/// Average power over the last 12 seconds. macOS adds CPU energy in lumps about every 5.5 seconds: divided by a single
+/// second a lump reads as a spike, and the seconds between as nothing.
+struct EnergyWindow {
+    static let span = 12.0
+    private var parts: [(from: Double, to: Double, joules: Double)] = []
+
+    /// nil until one full window has been seen, after a gap, and while the counter never moves.
+    mutating func add(joules: Double, from: Double, to: Double) -> Double? {
+        if let last = parts.last, abs(from - last.to) > 3 { parts = [] }
+        parts.append((from, to, joules))
+        while parts.count > 1, to - parts[1].from >= Self.span { parts.removeFirst() }
+        let seconds = to - parts[0].from, total = parts.reduce(0) { $0 + $1.joules }
+        return seconds >= Self.span && total > 0 ? total / seconds : nil
+    }
+}

@@ -35,3 +35,4 @@ sed -i '' -E "s#^  url \".*\"#  url \"$URL\"#; s#^  sha256 \".*\"#  sha256 \"$SH
 git commit -qam "jarvis-switch $NEW"
 git push -q origin HEAD
 echo "Released v$NEW ($SHA). Users update with: brew upgrade jarvis-switch"
+"$ROOT/scripts/update_both.sh"   # menu bar and phone always move together
