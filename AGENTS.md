@@ -1,7 +1,7 @@
 # AGENTS.md: Jarvis Switch
 
 Instructions for AI agents (Claude Code, Codex, Antigravity, OpenClaw agents and others) that install,
-configure or change Jarvis Switch for a person. People can read the [README](README.md) instead.
+configure or change Jarvis Switch for a person. People can read the [README](README.md) and [details](docs/DETAILS.md) instead.
 
 ## What it is
 

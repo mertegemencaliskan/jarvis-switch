@@ -12,7 +12,7 @@ Key facts for agents:
 
 ## Docs
 
-- [README](https://github.com/mertegemencaliskan/jarvis-switch/blob/main/README.md): what it shows, screenshots, install, settings, quality estimates
+- [Details](https://github.com/mertegemencaliskan/jarvis-switch/blob/main/docs/DETAILS.md): what it shows, screenshots, install, settings, quality estimates
 - [AGENTS.md](https://github.com/mertegemencaliskan/jarvis-switch/blob/main/AGENTS.md): install, configure, pause commands, status JSON, working on the code
 - [config.schema.json](https://github.com/mertegemencaliskan/jarvis-switch/blob/main/config.schema.json): settings schema
 - [CHANGELOG](https://github.com/mertegemencaliskan/jarvis-switch/blob/main/CHANGELOG.md): versions
