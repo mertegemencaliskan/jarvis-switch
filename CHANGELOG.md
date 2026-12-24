@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- The phone app fills the whole iPhone screen when opened from the Home Screen. The empty strip under the message box is gone.
+- The message text lines up with the buttons beside it, and the box sits close to the keyboard while you type.
+- Long numbered lists stay inside the margin.
+
 ## 0.7.2
 
 - The phone app has its own home: [Jarvis App](https://github.com/mertegemencaliskan/jarvis-app). It installs from there with the Homebrew version of Jarvis Switch.

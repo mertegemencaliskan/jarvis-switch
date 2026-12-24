@@ -72,9 +72,16 @@ addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (event) => { if (!$("menu").contains(event.target)) $("menu").open = false; });
   document.addEventListener("visibilitychange", () => (document.hidden ? pages[page].close() : pages[page].open()));
   // The keyboard of an iPhone covers the page instead of shrinking it.
-  const fit = () => document.documentElement.style.setProperty("--height", visualViewport.height + "px");
+  // Opened from its Home Screen, iOS reports a height that is short by the status bar: use the whole screen then.
+  const fit = () => {
+    const root = document.documentElement, seen = visualViewport.height;
+    const full = innerWidth > innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    const short = full - seen, typing = short > 150 && navigator.maxTouchPoints > 0;
+    root.style.setProperty("--height", (navigator.standalone && short > 0 && short < 70 ? full : seen) + "px");
+    root.classList.toggle("typing", typing && Boolean(document.activeElement?.matches("input, textarea")));
+  };
   visualViewport?.addEventListener("resize", () => { fit(); scrollTo(0, 0); });
-  if (visualViewport) fit();
+  if (visualViewport) { fit(); document.addEventListener("visibilitychange", () => { if (!document.hidden) fit(); }); }
   let start = null;
   try { start = localStorage.getItem("page"); } catch { /* private browsing */ }
   open(start ?? "chat");
