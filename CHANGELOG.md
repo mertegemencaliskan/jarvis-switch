@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.14
+
+- Phone: small checks that run all day are folded into one line, so the list shows the day's real tasks.
+- Mac and phone draw the same panel from one description (`Sources/PanelModel.swift`), so a change can no longer reach only one of them; `mobile/test_panel.py` checks it at every install and build. The Mac gains the Schedule list, the phone every detail of the Mac. An open phone page reloads itself after an update.
+- Phone: the power bar fills and moves with the measured watts. It stayed empty before, because the Cruise marker was stretched in its place.
+- Only one menu-bar icon: a second copy leaves at once, and `jarvis-switch status` without the dashes prints the help instead of opening the app again.
+
 ## 0.5.13
 
 - Battery power comes from the battery's own sensor. The old value (adapter minus system) showed 12 to 26 W of battery use while the battery really gave about 3 W.

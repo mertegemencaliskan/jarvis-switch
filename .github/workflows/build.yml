@@ -18,5 +18,6 @@ jobs:
           $APP --status --json | python3 -m json.tool > /dev/null
           doctor="$($APP --doctor --json || true)"
           echo "$doctor" | python3 -m json.tool > /dev/null
+          python3 mobile/test_panel.py "$APP"
           python3 -m json.tool config.schema.json > /dev/null
           python3 -m json.tool examples/config.example.json > /dev/null

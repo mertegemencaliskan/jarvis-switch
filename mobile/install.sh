@@ -27,7 +27,7 @@ staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 
 bash "$repo_dir/scripts/build.sh" "$staging"
-/usr/bin/swift "$repo_dir/mobile/make_icons.swift" "$staging/icons"
+/usr/bin/swift "$repo_dir/mobile/make_icons.swift" "$staging/icons" $("$staging/JarvisSwitch.app/Contents/MacOS/JarvisSwitch" --panel-icons)
 /bin/mkdir -p "$install_dir/web/icons" "$HOME/Library/LaunchAgents"
 /usr/bin/install -m 600 "$repo_dir/mobile/server.py" "$install_dir/server.py"
 /usr/bin/install -m 600 "$repo_dir"/mobile/web/* "$install_dir/web/"

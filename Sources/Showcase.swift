@@ -62,6 +62,11 @@ func demoSnapshot() -> Snapshot {
                     etaMs: (now.timeIntervalSince1970 + 5400) * 1000, etaFor: "task"),
         HorizonTask(title: "Tax folder", percent: 100, state: "done", step: nil, goal: nil, toFix: 0, etaMs: nil, etaFor: nil),
     ], measures: [HorizonMeasure(title: "Runs without friction", baseline: 71, now: 95, unit: "%", higherIsBetter: true, since: "2026-10-01")])
+    s.schedule = [
+        ScheduleRow(name: "Morning briefing", enabled: true, kind: "cron", expression: "30 8 * * *", next: now.addingTimeInterval(86_400), running: true),
+        ScheduleRow(name: "Weekly review", enabled: true, kind: "cron", expression: "0 9 * * 1", next: now.addingTimeInterval(200_000)),
+        ScheduleRow(name: "Inbox triage", enabled: true, kind: "every", everyMs: 3_600_000, next: now.addingTimeInterval(1260), failed: true),
+    ]
     s.active = ActiveModel(alias: "local/assistant_low", baseURL: nil, effort: "low", fromSession: true)
     s.updatedAt = now
     return s

@@ -101,43 +101,21 @@ struct Tile: View {
     }
 }
 
-/// Thin rounded usage bar.
-struct Meter: View {
+/// Thin rounded bar that glides to its new value; `band` shades a part of the track (the 55–74 W cruise window).
+struct PowerBandBar: View {
     let fraction: Double
+    var band: [Double]? = nil
     let color: Color
 
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.1))
+                if let b = band, b.count == 2 {
+                    Rectangle().fill(Color.teal.opacity(0.28)).frame(width: max(2, g.size.width * (b[1] - b[0]))).offset(x: g.size.width * b[0])
+                }
                 Capsule().fill(color).frame(width: max(5, g.size.width * min(max(fraction, 0), 1)))
-            }
-        }
-        .frame(height: 6)
-    }
-}
-
-/// Power-band gauge with a shaded 55–74 W long-haul cruise window.
-struct PowerBandBar: View {
-    let watts: Double
-    let maxWatts: Double
-    let color: Color
-
-    var body: some View {
-        let ceiling = max(maxWatts, 94)
-        let fillFrac = min(max(watts / ceiling, 0), 1)
-        let cruiseStart = min(max(55.0 / ceiling, 0), 1)
-        let cruiseEnd = min(max(74.0 / ceiling, cruiseStart), 1)
-        return GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.1))
-                Rectangle()
-                    .fill(Color.teal.opacity(0.28))
-                    .frame(width: max(2, g.size.width * (cruiseEnd - cruiseStart)))
-                    .offset(x: g.size.width * cruiseStart)
-                Capsule()
-                    .fill(color)
-                    .frame(width: max(5, g.size.width * fillFrac))
+                    .animation(.easeOut(duration: 0.9), value: fraction)
             }
             .clipShape(Capsule())
         }

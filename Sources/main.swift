@@ -108,14 +108,27 @@ Docs: https://github.com/\(repoSlug)
 """
 
 if args.contains("--help") || args.contains("-h") { print(usage); exit(0) }
+// For mobile/install.sh and scripts/test.sh: the icons and a sample of every state the phone has to draw.
+if args.contains("--panel-icons") { print(panelIcons.joined(separator: "\n")); exit(0) }
+if args.contains("--panel-samples") {
+    let all = demoStates().map { panelJSON(PanelInput(snap: $0, name: "Jarvis", context: contextNow($0, lastLive: [:]))) }
+    let names: [String: Any] = ["samples": all, "kinds": PanelKind.allCases.map(\.rawValue), "tints": PanelTint.allCases.map(\.rawValue), "icons": panelIcons]
+    FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: names))
+    exit(0)
+}
 if args.contains("--version") { print(appVersion); exit(0) }
+// `jarvis-switch status` (without the dashes) must not open a second menu-bar app.
+if args.count > 1, !args[1].hasPrefix("-") {
+    FileHandle.standardError.write(Data("Unknown command: \(args[1])\n\n\(usage)\n".utf8))
+    exit(2)
+}
 
 if args.contains("--companion-stream") {
     guard let cronDB = argValue("--cron-db"), let sessionDB = argValue("--session-db") else {
         FileHandle.standardError.write(Data("Expected --cron-db and --session-db\n".utf8))
         exit(2)
     }
-    streamCompanionStatus(cronDB: cronDB, sessionDB: sessionDB)
+    streamCompanionStatus(cronDB: cronDB, sessionDB: sessionDB, metricsDir: argValue("--metrics-dir"))
     exit(0)
 }
 
@@ -145,6 +158,13 @@ if args.contains("--doctor") {
 
 if let target = argValue("--render") {
     renderFromCommandLine(target)
+    exit(0)
+}
+
+// One icon only: a second copy leaves at once.
+if let id = Bundle.main.bundleIdentifier, !args.contains("--open-panel"), !args.contains("--open-settings"),
+   NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() && !$0.isTerminated }) {
+    FileHandle.standardError.write(Data("Jarvis Switch is already running.\n".utf8))
     exit(0)
 }
 

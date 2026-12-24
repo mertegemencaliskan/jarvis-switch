@@ -114,3 +114,10 @@ Source map: `main.swift` (app and command line), `Store.swift` (refresh loop and
 (gateway, scheduler, model servers), `Live.swift` (sessions, context, Mac memory), `Panel.swift` and
 `Components.swift` (the panel), `Settings.swift` (settings window), `Doctor.swift`, `CLI.swift`,
 `Quality.swift` (quality estimates), `Showcase.swift` (screenshots and sample data).
+
+## Changing the panel
+
+Everything the panel shows is described once in `Sources/PanelModel.swift`. The menu bar draws it in `Sources/PanelItems.swift`,
+the phone in `mobile/web/app.js`. Never add a text, colour or limit to only one of the two. The Pause buttons, Settings and Quit
+exist only on the Mac, because the phone page is read-only. Install with `scripts/update_both.sh`, which updates both and
+stops if they differ.

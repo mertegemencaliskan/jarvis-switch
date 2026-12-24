@@ -33,6 +33,7 @@ case "${1:-}" in
     "$ROOT/scripts/test.sh" >/dev/null
     build="$(mktemp -d)"; trap 'rm -rf "$build"' EXIT
     "$ROOT/scripts/build.sh" "$build" >/dev/null
+    /usr/bin/python3 "$ROOT/mobile/test_panel.py" "$build/JarvisSwitch.app/Contents/MacOS/JarvisSwitch"
     old="$BACKUPS/menu_bar_$(date +%Y%m%d_%H%M%S)"; mkdir -p "$old"; /usr/bin/ditto "$MENU" "$old/JarvisSwitch.app"
     echo "way back: ditto \"$old/JarvisSwitch.app\" \"$MENU\""
     /usr/bin/ditto "$build/JarvisSwitch.app" "$MENU" ;;

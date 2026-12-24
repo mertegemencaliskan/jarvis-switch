@@ -36,14 +36,14 @@ struct CompanionModelSample: Codable {
     }
 }
 
-private struct CompanionSchedule {
+struct SavedSchedule {
     var activity = ActivityStatus()
-    var rows: [[String: Any]] = []
+    var rows: [ScheduleRow] = []
 }
 
 /// Read the scheduler's saved definition and runtime state in one SQLite snapshot.
 /// The projection omits job payloads, destinations, diagnostics and identifiers.
-private func companionSchedule(_ path: String) -> CompanionSchedule? {
+func readSchedule(_ path: String) -> SavedSchedule? {
     var db: OpaquePointer?
     let url = URL(fileURLWithPath: path).absoluteString + "?mode=ro"
     defer { sqlite3_close(db) }
@@ -84,8 +84,7 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
         ms.map { Date(timeIntervalSince1970: Double($0) / 1000) }
     }
 
-    var schedule = CompanionSchedule()
-    let runStates = Set(["ok", "error", "failed", "skipped", "cancelled", "timeout"])
+    var schedule = SavedSchedule()
     var result = sqlite3_step(stmt)
     while result == SQLITE_ROW {
         let name = String((string(0) ?? "Scheduled task").prefix(160))
@@ -99,15 +98,9 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
                                           isDeferred: isDeferred))
         // Completed or disabled one-offs aren't part of the current schedule.
         if kind != "at" || (enabled && (next != nil || running != nil)) {
-            var row: [String: Any] = ["name": name, "enabled": enabled, "kind": kind]
-            if let expr = string(3) { row["expression"] = expr }
-            if let timezone = string(4) { row["timezone"] = timezone }
-            if let every = milliseconds(5) { row["everyMs"] = every }
-            if let next, enabled { row["nextRunAtMs"] = next }
-            if let running { row["runningAtMs"] = running }
-            if enabled && isDeferred && running == nil { row["waiting"] = true }
-            if let last = milliseconds(8) { row["lastRunAtMs"] = last }
-            if let lastStatus, runStates.contains(lastStatus) { row["lastRunStatus"] = lastStatus }
+            let failed = lastStatus == "error" || lastStatus == "failed"
+            let row = ScheduleRow(name: name, enabled: enabled, kind: kind, expression: string(3), timezone: string(4), everyMs: milliseconds(5),
+                                  next: enabled ? date(next) : nil, running: running != nil, waiting: enabled && isDeferred && running == nil, failed: failed)
             schedule.rows.append(row)
         }
         result = sqlite3_step(stmt)
@@ -118,14 +111,16 @@ private func companionSchedule(_ path: String) -> CompanionSchedule? {
 }
 
 /// One line per second for the companion's local web server. This path performs only passive probes.
-func streamCompanionStatus(cronDB: String, sessionDB: String) {
+func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String? = nil) {
     var resolved = Resolved.resolve(AppConfig.load())
+    func metrics() -> String? { resolved.metricsDir ?? metricsDir }
     // The web server runs this process only while viewers are requesting status.
-    let power = PowerSampler(metricsDir: resolved.metricsDir)
+    let power = PowerSampler(metricsDir: metrics())
     power.start()
     var configDate = AppConfig.modificationDate()
     var previous = Snapshot()
     var readinessAt = -Double.infinity
+    var learningAt = -Double.infinity
     var lastLive: [String: Double] = [:]
     let process = ProcessInfo.processInfo
     var nextTick = process.systemUptime
@@ -136,10 +131,10 @@ func streamCompanionStatus(cronDB: String, sessionDB: String) {
         if modified != configDate {
             configDate = modified
             resolved = Resolved.resolve(AppConfig.load())
-            power.setMetricsDir(resolved.metricsDir)
+            power.setMetricsDir(metrics())
         }
         let withReadiness = !previous.gateway.live || tick - readinessAt >= 15
-        let schedule = companionSchedule(cronDB)
+        let schedule = readSchedule(cronDB)
         var snapshot = Snapshot()
         snapshot.gateway = probeGateway(resolved.gatewayURL, withReadiness: withReadiness)
         if withReadiness {
@@ -164,6 +159,15 @@ func streamCompanionStatus(cronDB: String, sessionDB: String) {
         snapshot.offload = readOffloadState(resolved.pauseMarker)
         snapshot.memory = systemMemory()
         snapshot.power = power.latest
+        if tick - learningAt >= 15 {
+            learningAt = tick
+            snapshot.learning = probeLearning(metricsDir: metrics())
+            snapshot.horizon = probeHorizon(metricsDir: metrics())
+        } else {
+            snapshot.learning = previous.learning
+            snapshot.horizon = previous.horizon
+        }
+        snapshot.schedule = schedule?.rows
         snapshot.updatedAt = Date()
         if let menuBar {
             snapshot.liveTokensPerSecond = menuBar.speed
@@ -176,26 +180,14 @@ func streamCompanionStatus(cronDB: String, sessionDB: String) {
             lastLive[running[0].key] = request.contextTokens
         }
 
-        let kind = Kind.from(snapshot, busy: false)
-        var status = statusJSON(name: resolved.name, kind: kind, snapshot, offloadConfigured: false,
-                                gatewayURL: "", lastLive: lastLive)
-        if var gateway = status["gateway"] as? [String: Any] {
-            gateway.removeValue(forKey: "url")
-            gateway.removeValue(forKey: "failing")
-            status["gateway"] = gateway
-        }
-        if var context = status["context"] as? [String: Any] {
-            context["session"] = running.first.map { activeSession in
-                snapshot.activity.running.first { $0.name == activeSession.label }?.name ?? "Active session"
-            } ?? "Main chat"
-            status["context"] = context
-        }
-        status.removeValue(forKey: "offload")
-        status["schedule"] = schedule?.rows
-        status["horizon"] = probeHorizon(metricsDir: resolved.metricsDir).flatMap(horizonJSON)
-        status["timezone"] = TimeZone.current.identifier
+        // Session keys and local addresses stay on the Mac; everything else is the same panel.
+        let label = running.first.map { active in
+            snapshot.activity.running.first { $0.name == active.label }?.name ?? "Active session"
+        } ?? "Main chat"
+        let context = contextNow(snapshot, lastLive: lastLive)
+        var status = panelJSON(PanelInput(snap: snapshot, name: resolved.name, context: context, contextLabel: label, now: snapshot.updatedAt))
         status["sampledAtMs"] = Int64(snapshot.updatedAt.timeIntervalSince1970 * 1000)
-        status["modelSampledAtMs"] = Int64((menuBar?.sampledAt ?? snapshot.updatedAt).timeIntervalSince1970 * 1000)
+        status["sampledAt"] = formatClock(snapshot.updatedAt)
         if var data = try? JSONSerialization.data(withJSONObject: status) {
             data.append(0x0a)
             FileHandle.standardOutput.write(data)

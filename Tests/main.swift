@@ -198,5 +198,26 @@ do {
     check(last == nil, "a counter that never moves shows nothing")
 }
 
+do {
+    // Learning: partial lines, tutor and test turns, reverted benchmarks.
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("learning-" + UUID().uuidString)
+    try! FileManager.default.createDirectory(at: root.appendingPathComponent("logs"), withIntermediateDirectories: true)
+    func log(_ name: String, _ lines: [String]) {
+        try! lines.joined(separator: "\n").write(to: root.appendingPathComponent("logs/\(name).jsonl"), atomically: true, encoding: .utf8)
+    }
+    let end = Int(Date().timeIntervalSince1970 * 1000)
+    let round = [#"{"end_ms":\#(end),"session_key":"agent:main:tutor-test"}"#, #"{"end_ms":\#(end),"session_key":"agent:main:explicit:eval_a"}"#,
+                 #"{"end_ms":\#(end),"friction_score":1,"stop_reasons":["error"]}"#]
+    log("run_metrics", Array(repeating: round, count: 7).flatMap { $0 } + ["{", "null", #"{"end_ms":\#(end)}"#, #"{"end_ms":1}"#])
+    log("eval_history", [#"{"mode":"full","passed":10,"total":11}"#] + Array(repeating: #"{"mode":"fast"}"#, count: 65)
+        + [#"{"mode":"full","note":" Reverted after review","passed":3,"total":10}"#, #"{"mode":"full"}"#, "{"])
+    log("cleanup_receipts", ["{", #"{"date":"2026-01-15"}"#])
+    let l = probeLearning(metricsDir: root.path)
+    check(l?.evalPassed == 10 && l?.evalTotal == 11, "learning: last full benchmark that was kept")
+    check(l?.totalRuns == 8 && l?.failedRuns == 7 && l?.cleanPercent == 13, "learning: only real, complete runs count")
+    check(l?.lastCleanupCount == 1, "learning: cleanup receipts")
+    try? FileManager.default.removeItem(at: root)
+}
+
 print(failures == 0 ? "\nAll core tests passed." : "\n\(failures) failure(s).")
 exit(failures == 0 ? 0 : 1)

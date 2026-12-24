@@ -12,6 +12,7 @@ struct Snapshot {
     var power: PowerStatus?
     var learning: LearningStatus?
     var horizon: HorizonStatus?
+    var schedule: [ScheduleRow]?
     /// Tokens per second measured between the last two refreshes while the model was writing.
     var liveTokensPerSecond: Double?
     var updatedAt = Date.distantPast
@@ -32,9 +33,9 @@ enum Kind: Equatable {
         }
     }
 
-    var color: Color {
+    var tint: PanelTint {
         switch self {
-        case .checking: return .gray
+        case .checking: return .muted
         case .offline: return .red
         case .offloaded: return .indigo
         case .working: return .blue
@@ -42,6 +43,8 @@ enum Kind: Equatable {
         case .resting: return .teal
         }
     }
+
+    var color: Color { tint.color }
 
     /// White glyph on the coloured tile in the panel header.
     var glyph: String {
@@ -239,8 +242,9 @@ final class Store: ObservableObject {
             if !s.gateway.live {
                 s.gateway = probeGateway(cfg.gatewayURL, withReadiness: false)
             }
-            if let cronPath, s.gateway.live, let fastAct = probeActivitySQLite(cronPath) {
-                s.activity = fastAct
+            if let cronPath, s.gateway.live, let saved = readSchedule(cronPath) {
+                s.activity = saved.activity
+                s.schedule = saved.rows
             }
             s.sessions = storePath.flatMap { readSessions($0) } ?? previous.sessions
             let active = activeModel(s.sessions, cfg)
@@ -309,6 +313,10 @@ final class Store: ObservableObject {
                 self.slowProbing = false
             }
         }
+    }
+
+    func panelInput(now: Date = Date()) -> PanelInput {
+        PanelInput(snap: snap, name: resolved.name, context: context, gatewayURL: resolved.gatewayURL, busy: offloadBusy, now: now)
     }
 
     var context: ContextNow? { contextNow(snap, lastLive: lastLiveContext) }

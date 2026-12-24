@@ -1,22 +1,8 @@
 import AppKit
 
 let destination = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let icons = [
-    "idle": "brain.head.profile",
-    "working": "brain.head.profile.fill",
-    "resting": "moon.fill",
-    "paused": "moon.zzz.fill",
-    "offline": "exclamationmark.triangle.fill",
-    "check": "checkmark.circle.fill",
-    "clock": "clock",
-    "running": "play.circle.fill",
-    "wave": "waveform",
-    "warning": "exclamationmark.triangle.fill",
-    "wait": "ellipsis.circle",
-    "speed": "speedometer",
-    "timer": "timer",
-    "stack": "square.stack.3d.up",
-]
+// Names come from the app itself: JarvisSwitch --panel-icons
+let icons = CommandLine.arguments.dropFirst(2)
 
 func draw(_ name: String, in rect: NSRect, tint: NSColor? = nil) {
     let configuration = NSImage.SymbolConfiguration(pointSize: rect.height, weight: .semibold)
@@ -55,12 +41,12 @@ func writeIcon(_ name: String, pixels: Int, drawing: (NSRect) -> Void) throws {
 }
 
 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-for (name, symbol) in icons {
-    try writeIcon(name, pixels: 72) { draw(symbol, in: $0.insetBy(dx: 3, dy: 3)) }
+for symbol in icons {
+    try writeIcon(symbol.replacingOccurrences(of: ".", with: "_"), pixels: 72) { draw(symbol, in: $0.insetBy(dx: 3, dy: 3)) }
 }
 try writeIcon("app", pixels: 180) { rect in
     let blue = NSColor(srgbRed: 0.04, green: 0.56, blue: 0.98, alpha: 1)
     let deepBlue = NSColor(srgbRed: 0.10, green: 0.35, blue: 0.62, alpha: 1)
     NSGradient(starting: blue, ending: deepBlue)?.draw(in: rect, angle: -45)
-    draw(icons["working"]!, in: rect.insetBy(dx: 40, dy: 40), tint: .white)
+    draw("brain.head.profile.fill", in: rect.insetBy(dx: 40, dy: 40), tint: .white)
 }
