@@ -19,7 +19,7 @@ echo "$NEW" > VERSION
 scripts/build.sh >/dev/null
 test "$(build/JarvisSwitch.app/Contents/MacOS/JarvisSwitch --version)" = "$NEW"
 grep -q "^## $NEW" CHANGELOG.md || { echo "add a '## $NEW' section to CHANGELOG.md first"; git checkout VERSION; exit 1; }
-git commit -qam "Release v$NEW"
+git diff --quiet || git commit -qam "Release v$NEW"
 git tag -a "v$NEW" -m "v$NEW"
 git push -q origin main "v$NEW"
 NOTES="$(awk "/^## $NEW/{f=1;next} /^## /{f=0} f" CHANGELOG.md)"
