@@ -1,14 +1,9 @@
 # Jarvis Switch
 
-**See what your local AI is doing, from the menu bar.**
-
-![47 tokens per second, 15 percent context, 61 watts](docs/summary.svg)
-
-Example values. Works with OpenClaw.
+![See what your AI is doing (example values)](docs/hero.png)
 
 ```sh
 brew install mertegemencaliskan/jarvis/jarvis-switch
-brew services start jarvis-switch
 ```
 
-[Details](docs/DETAILS.md) · MIT
+[How it works](docs/DETAILS.md)

@@ -6,7 +6,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 B="$ROOT/build/JarvisSwitch.app/Contents/MacOS/JarvisSwitch"
 D="$ROOT/docs"
 mkdir -p "$D"
-"$B" --render "$D/hero.png" --hero
 "$B" --render "$D/panel-dark.png" --demo --dark
 "$B" --render "$D/panel-light.png" --demo
 "$B" --render "$D/panel-details-dark.png" --demo --dark --details
