@@ -230,6 +230,8 @@ struct ConnectionPane: View {
                          prompt: r.providerBaseURL ?? "detected from OpenClaw")
                 FieldRow(title: "“Open OpenClaw” runs", value: store.command({ $0.dashboardCommand }, { $0.dashboardCommand = $1 }),
                          prompt: "openclaw dashboard", monospaced: true)
+                FieldRow(title: "“See screen” runs", value: store.command({ $0.screenCommand }, { $0.screenCommand = $1 }),
+                         prompt: "empty: no button", monospaced: true)
             } header: {
                 Text("OpenClaw")
             } footer: {

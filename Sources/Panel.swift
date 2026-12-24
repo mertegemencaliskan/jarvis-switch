@@ -110,6 +110,10 @@ struct PanelView: View {
                 }
                 .buttonStyle(.plain)
             }
+            if store.resolved.screen != nil {
+                Button { store.openScreen() } label: { Label("See \(store.resolved.name)’s screen", systemImage: "display") }
+                    .buttonStyle(PanelButtonStyle())
+            }
             HStack(spacing: 8) {
                 Button { store.openSettings() } label: { Label("Settings", systemImage: "gearshape") }
                     .keyboardShortcut(",", modifiers: .command)

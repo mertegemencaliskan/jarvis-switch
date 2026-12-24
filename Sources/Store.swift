@@ -345,6 +345,12 @@ final class Store: ObservableObject {
         DispatchQueue.global().async { _ = runCommand(cmd, timeout: 30, env: env) }
     }
 
+    func openScreen() {
+        guard let cmd = resolved.screen else { return }
+        let env = resolved.cliEnv
+        DispatchQueue.global().async { _ = runCommand(cmd, timeout: 30, env: env) }
+    }
+
     func copyUpgradeCommand() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("brew upgrade jarvis-switch && brew services restart jarvis-switch", forType: .string)

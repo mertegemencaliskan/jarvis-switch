@@ -62,6 +62,12 @@
       "description": "What \"Open OpenClaw\" runs (argv, no shell). Default: [openclaw, \"dashboard\"].",
       "examples": [["/usr/bin/open", "-a", "OpenClaw"]]
     },
+    "screenCommand": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Adds the button \"See <name>'s screen\" and says what it runs (argv, no shell). Default: no button.",
+      "examples": [["/usr/bin/open", "-a", "Screen Sharing"]]
+    },
     "offload": {
       "type": "object",
       "additionalProperties": false,

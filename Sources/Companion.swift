@@ -16,7 +16,8 @@ struct CompanionModelSample: Codable {
     static func publish(_ snapshot: Snapshot) {
         let manager = FileManager.default
         guard manager.fileExists(atPath: installed.appendingPathComponent("server.py").path),
-              snapshot.updatedAt != .distantPast else { return }
+              snapshot.updatedAt != .distantPast,
+              age(of: wanted, at: Date()) < 30 else { return }   // nobody is looking: spare the SSD
         do {
             try manager.createDirectory(at: directory, withIntermediateDirectories: true,
                                         attributes: [.posixPermissions: 0o700])
@@ -28,7 +29,16 @@ struct CompanionModelSample: Codable {
         }
     }
 
+    /// Touched by the companion's reader while a phone has the panel open.
+    private static let wanted = directory.appendingPathComponent("menubar_sample.wanted")
+
+    private static func age(of url: URL, at now: Date) -> TimeInterval {
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        return date.map { abs(now.timeIntervalSince($0)) } ?? .infinity
+    }
+
     static func latest(at now: Date) -> CompanionModelSample? {
+        if age(of: wanted, at: now) > 10 { try? Data().write(to: wanted) }
         guard let data = try? Data(contentsOf: file),
               let sample = try? JSONDecoder().decode(Self.self, from: data),
               (0...3).contains(now.timeIntervalSince(sample.sampledAt)) else { return nil }

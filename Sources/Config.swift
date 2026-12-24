@@ -28,12 +28,13 @@ struct AppConfig: Codable, Equatable {
     var metricsDir: String?
     var modelBaseURL: String?
     var dashboardCommand: [String]?
+    var screenCommand: [String]?
     var offload: OffloadConfig?
 
     enum CodingKeys: String, CodingKey {
         case schema = "$schema"
         case name, refreshSeconds, menuBarText, checkForUpdates, gatewayURL, openclawCLI, openclawConfig,
-             metricsDir, modelBaseURL, dashboardCommand, offload
+             metricsDir, modelBaseURL, dashboardCommand, screenCommand, offload
     }
 
     static let path = expandPath("~/.config/jarvis-switch/config.json")
@@ -93,6 +94,7 @@ struct Resolved {
     let primaryModel: String?        // "provider/model"
     let providerBaseURL: String?     // e.g. http://127.0.0.1:8000/v1
     let dashboard: [String]?
+    let screen: [String]?
     let offload: OffloadConfig?
     /// provider id -> baseUrl, from openclaw.json (several local models can sit behind one router).
     let providers: [String: String]
@@ -149,7 +151,7 @@ struct Resolved {
                         gatewayURL: (gateway ?? "http://127.0.0.1:18789").trimmingCharacters(in: CharacterSet(charactersIn: "/")),
                         cli: cli, openclawConfigPath: cfgPath, metricsDir: metricsDir,
                         primaryModel: primary, providerBaseURL: base,
-                        dashboard: dashboard, offload: c.offload, providers: providers, thinkingDefault: thinking)
+                        dashboard: dashboard, screen: c.screenCommand?.isEmpty == false ? c.screenCommand : nil, offload: c.offload, providers: providers, thinkingDefault: thinking)
     }
 
     /// Environment for CLI calls, so a non-default OpenClaw config is honoured.

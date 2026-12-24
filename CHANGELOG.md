@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.15
+
+- Optional button “See …’s screen” on the Mac: runs `screenCommand` from the config, for assistants that work on a display of their own.
+- The live sample for the phone is written only while a phone has the panel open, not twice a second all day (spares the SSD).
+
 ## 0.5.14
 
 - Phone: small checks that run all day are folded into one line, so the list shows the day's real tasks.
