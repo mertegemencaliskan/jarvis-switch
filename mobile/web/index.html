@@ -2,23 +2,72 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Jarvis Switch">
-  <meta name="theme-color" content="#1e1e1e" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme: light)">
-  <title>Jarvis Switch</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Jarvis">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0a0f20">
+  <title>Jarvis</title>
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.png">
   <link rel="apple-touch-icon" href="/icon.png">
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
 </head>
 <body>
-  <main class="panel">
+  <nav>
+    <div id="pages" class="choice">
+      <button type="button" data-value="chat">Chat</button><button type="button" data-value="switch">Switch</button><button type="button" data-value="operator">Operator</button>
+    </div>
+    <details id="menu">
+      <summary aria-label="Menu"></summary>
+      <div>
+        <button id="new" type="button">New chat</button>
+        <a href="https://github.com/mertegemencaliskan/jarvis-main" target="_blank" rel="noreferrer">Jarvis on GitHub</a>
+        <a href="https://github.com/mertegemencaliskan/jarvis-switch" target="_blank" rel="noreferrer">Switch on GitHub</a>
+        <a href="https://github.com/mertegemencaliskan/jarvis-operator" target="_blank" rel="noreferrer">Operator on GitHub</a>
+      </div>
+    </details>
+  </nav>
+
+  <main id="chat" hidden>
+    <div id="messages"></div>
+    <form id="composer">
+      <textarea id="question" rows="1" placeholder="Message Jarvis" aria-label="Message Jarvis"></textarea>
+      <button id="send" class="round" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <button id="stop" class="round halt" type="button" aria-label="Stop" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      <div class="under"><div id="efforts" class="choice small" role="group" aria-label="Effort"></div><span id="context"></span></div>
+    </form>
+  </main>
+
+  <main id="switch" class="panel" hidden>
     <header id="header" role="status"></header>
     <div id="sections"></div>
     <footer id="freshness"></footer>
   </main>
+
+  <main id="operator" class="panel" hidden>
+    <button id="look" type="button"><canvas id="screen" hidden></canvas><span>Show the screen</span></button>
+    <div id="targets" class="choice" role="group" aria-label="Computer">
+      <button type="button" data-value="auto" aria-pressed="true">Auto</button><button type="button" data-value="mac">Mac</button><button type="button" data-value="pc">PC</button>
+    </div>
+    <div id="modes" class="choice" role="group" aria-label="What it may do">
+      <button type="button" data-value="dry_run" aria-pressed="true">Plan</button><button type="button" data-value="guide">Show me</button><button type="button" data-value="drive">Do it</button>
+    </div>
+    <div class="card">
+      <p id="reply" aria-live="polite">What should your Mac do?</p>
+      <ol id="actions"></ol>
+      <div id="approval" hidden><p id="wish"></p><button id="yes" type="button">Allow</button><button id="no" type="button">Don't</button></div>
+    </div>
+    <form id="order"><input id="wanted" placeholder="Open Safari" aria-label="Command" autocomplete="off"><button class="round" aria-label="Run"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+    <button id="hold" type="button" hidden>Hold to talk</button>
+    <button id="halt" type="button">Stop everything</button>
+  </main>
+
+  <script src="/app.js"></script>
+  <script src="/chat.js"></script>
+  <script src="/switch.js"></script>
+  <script src="/operator.js"></script>
 </body>
 </html>

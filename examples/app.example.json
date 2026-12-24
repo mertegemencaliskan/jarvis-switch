@@ -1,0 +1,13 @@
+{
+  "chat": {
+    "cli": "/opt/homebrew/bin/openclaw",
+    "agent": "main",
+    "effort": "Medium",
+    "efforts": [
+      {"name": "Fast", "thinking": "off"},
+      {"name": "Medium", "thinking": "medium"},
+      {"name": "High", "thinking": "high"}
+    ]
+  },
+  "operator": {"url": "http://127.0.0.1:18780", "kind": "command", "token_file": "~/.config/jarvis-operator/token"}
+}

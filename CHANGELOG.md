@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- The phone page is now the Jarvis App, with three pages: Chat, Switch and Operator. It installs to the home screen of an iPhone or an Android phone.
+- Chat: talk to your OpenClaw assistant, choose the effort, and watch every step live (thinking, tools with input and output, plan, time, tokens). Stop at any time.
+- Operator: tell your Mac what to do through [Jarvis Operator](https://github.com/mertegemencaliskan/jarvis-operator).
+- Chat and Operator answer only the owner's Tailscale login. On plain Wi-Fi the page still only shows.
+
 ## 0.5.15
 
 - Optional button “See …’s screen” on the Mac: runs `screenCommand` from the config, for assistants that work on a display of their own.

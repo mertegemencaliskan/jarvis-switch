@@ -1,4 +1,7 @@
-"""Serve a local, read-only Jarvis Switch companion."""
+"""Serve the Jarvis App: Chat, Switch and Operator on one phone page.
+
+The Switch page only shows. Chat and Operator act on this Mac, so they answer the owner's Tailscale login alone.
+"""
 
 import argparse
 from http import HTTPStatus
@@ -13,7 +16,10 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from assistant import Assistant, Refused  # noqa: E402
 
 
 _TAILSCALE_CLI = (
@@ -85,10 +91,12 @@ def host_allowlist(hosts, port=None):
 LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    **{f"/{name}.js": (f"{name}.js", "text/javascript; charset=utf-8") for name in ("app", "switch", "chat", "operator")},
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/icon.png": ("icons/app.png", "image/png"),
 }
+ACTING = ("/api/chat", "/api/operator/")
 COOKIE = "jarvis_view"
 
 
@@ -157,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; "
             "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         if session:
@@ -169,16 +177,59 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    def do_GET(self):
+    def known(self):
         host = self.headers.get("Host", "").strip().lower()
-        if host not in self.server.allowed_hosts:
-            self.send_body(HTTPStatus.FORBIDDEN)
+        login = self.server.tailnet_login
+        return host in self.server.allowed_hosts and (not login or self.headers.get("Tailscale-User-Login") == login)
+
+    def same_page(self):
+        """Only our own page may act: no other website, and no simple form, can send this header."""
+        host = self.headers.get("Host", "").strip().lower()
+        origin = self.headers.get("Origin", "").lower()
+        return (self.headers.get("X-Jarvis-App") == "1" and self.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin"
+                and origin in (f"http://{host}", f"https://{host}"))
+
+    def answer(self, status, value):
+        self.send_body(status, json.dumps(value, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+    def act(self, method, body=b""):
+        if not self.server.tailnet_login or self.server.assistant is None:
+            self.answer(HTTPStatus.FORBIDDEN, {"error": "Open the app through Tailscale to use this page."})
             return
-        if self.server.tailnet_login and self.headers.get("Tailscale-User-Login") != self.server.tailnet_login:
+        parts = urlsplit(self.path)
+        try:
+            value = self.server.assistant.handle(method, parts.path, dict(parse_qsl(parts.query)), body,
+                                                 self.headers.get("Content-Type", "application/json"))
+        except Refused as reason:
+            self.answer(HTTPStatus.CONFLICT, {"error": str(reason)})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.answer(HTTPStatus.BAD_REQUEST, {"error": "That request was not understood."})
+        except (OSError, subprocess.SubprocessError):
+            self.answer(HTTPStatus.BAD_GATEWAY, {"error": "Jarvis is not answering right now."})
+        else:
+            self.answer(HTTPStatus.OK if value is not None else HTTPStatus.NOT_FOUND, value)
+
+    def do_POST(self):
+        self.close_connection = True
+        size = self.headers.get("Content-Length", "")
+        if not self.known() or not self.same_page():
+            self.send_body(HTTPStatus.FORBIDDEN)
+        elif not self.path.startswith(ACTING):
+            self.send_body(HTTPStatus.NOT_FOUND)
+        elif not size.isdigit() or int(size) > 1_000_000:
+            self.send_body(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        else:
+            self.act("POST", self.rfile.read(int(size)))
+
+    def do_GET(self):
+        if not self.known():
             self.send_body(HTTPStatus.FORBIDDEN)
             return
 
         path = urlsplit(self.path).path
+        if path.startswith(ACTING):
+            self.act("GET")
+            return
         if path == "/api/status":
             self.send_status()
             return
@@ -227,6 +278,7 @@ class Server(ThreadingHTTPServer):
     timeout = 0.5
     request_queue_size = 32
     tailnet_login = None
+    assistant = None
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
@@ -255,7 +307,7 @@ def lan_address(interface):
     return None
 
 
-def start_tailnet_listener(path, token, assets, monitor):
+def start_tailnet_listener(path, token, assets, monitor, assistant=None):
     settings = json.loads(path.read_bytes())
     host = settings["host"]
     port = settings.get("port")
@@ -267,7 +319,9 @@ def start_tailnet_listener(path, token, assets, monitor):
     if not isinstance(login, str) or not login.strip():
         raise ValueError("Private viewer identity required")
     server = Server(("127.0.0.1", port), Handler)
-    server.allowed_hosts = host_allowlist(hosts, 80) | host_allowlist(hosts, 443)
+    ports = [80, 443, *settings.get("ports", [])]
+    server.allowed_hosts = set().union(*(host_allowlist(hosts, port) for port in ports))
+    server.assistant = assistant
     server.tailnet_login = login
     server.token, server.assets, server.monitor = token, assets, monitor
     threading.Thread(target=server.serve_forever, name="jarvis-tailnet", daemon=True).start()
@@ -294,7 +348,7 @@ def main():
     ])
     tailnet = root / "tailnet.json"
     if tailnet.exists():
-        start_tailnet_listener(tailnet, token, root / "web", monitor)
+        start_tailnet_listener(tailnet, token, root / "web", monitor, Assistant(root))
     while True:
         address = lan_address(args.interface)
         if address is None:

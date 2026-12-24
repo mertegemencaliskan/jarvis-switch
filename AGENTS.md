@@ -118,6 +118,6 @@ Source map: `main.swift` (app and command line), `Store.swift` (refresh loop and
 ## Changing the panel
 
 Everything the panel shows is described once in `Sources/PanelModel.swift`. The menu bar draws it in `Sources/PanelItems.swift`,
-the phone in `mobile/web/app.js`. Never add a text, colour or limit to only one of the two. The Pause buttons, Settings and Quit
-exist only on the Mac, because the phone page is read-only. Install with `scripts/update_both.sh`, which updates both and
+the phone in `mobile/web/switch.js`. Never add a text, colour or limit to only one of the two. The Pause buttons, Settings and Quit
+exist only on the Mac, because the Switch page only shows. Chat and Operator live in `mobile/assistant.py` with `mobile/web/{chat,operator}.js`; `mobile/test_app.py` tests who may act. Install with `scripts/update_both.sh`, which updates both and
 stops if they differ.

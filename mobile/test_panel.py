@@ -2,12 +2,11 @@
 python3 mobile/test_panel.py path/to/JarvisSwitch"""
 import json, pathlib, re, subprocess, sys
 web = pathlib.Path(__file__).parent / "web"
-js, css = (web / "app.js").read_text(), (web / "styles.css").read_text()
+js, css = (web / "switch.js").read_text(), (web / "styles.css").read_text()
 panel = json.loads(subprocess.run([sys.argv[1], "--panel-samples"], capture_output=True, check=True).stdout)
 kinds = set(re.findall(r"^  (\w+): \(", js[js.index("const kinds"):js.index("function draw(")], re.M))
-light, dark = css.split("@media (prefers-color-scheme: dark)", 1)
-problems = [f"app.js cannot draw {k}" for k in set(panel["kinds"]) - kinds]
-problems += [f"styles.css has no colour {t}" for t in panel["tints"] if f"--{t}:" not in light]
+problems = [f"switch.js cannot draw {k}" for k in set(panel["kinds"]) - kinds]
+problems += [f"styles.css has no colour {t}" for t in panel["tints"] if f"--{t}:" not in css]
 used = set()
 def walk(x):
     if isinstance(x, dict):

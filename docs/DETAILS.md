@@ -208,13 +208,23 @@ Ollama is `ollama stop MODEL`, and for Splash it is `curl -X POST http://127.0.0
 [`AGENTS.md`](../AGENTS.md#pause-commands) has examples for each runtime, deep pauses and the optional JSON
 replies. If your commands do not keep a "paused" marker file themselves, the app keeps one.
 
-## Mobile companion
+## Jarvis App
 
-Want to check your assistant from your phone on the same Wi-Fi (or over Tailscale)? `mobile/` includes a tiny, zero-dependency read-only web companion powered by `JarvisSwitch --companion-stream`:
+![Chat, Switch and Operator (example)](app.png)
+
+One phone page with a menu: **Chat** talks to your assistant, **Switch** shows what it is doing, **Operator** tells your Mac what to do. Add it to the home screen on iPhone or Android.
 
 ```bash
 bash mobile/install.sh /path/to/openclaw.sqlite /path/to/openclaw-agent.sqlite
 ```
+
+That gives you the Switch page on your Wi-Fi. Chat and Operator act on your Mac, so they need [Tailscale](https://tailscale.com):
+
+1. Copy [`examples/app.example.json`](../examples/app.example.json) to `~/Library/Application Support/jarvis_switch_mobile/app.json` and set your `openclaw` command. Each effort may also name a `model`. Remove `operator` if you don't use [Jarvis Operator](https://github.com/mertegemencaliskan/jarvis-operator).
+2. Next to it, write `tailnet.json`: `{"host": "your-mac.your-tailnet.ts.net", "port": 8769, "ports": [8444], "login": "you@example.com"}`.
+3. Run `tailscale serve --bg --https=8444 http://127.0.0.1:8769`, run the install command again, and open `https://your-mac.your-tailnet.ts.net:8444`.
+
+Never put it behind Tailscale Funnel: that is the public internet. Only the login in `tailnet.json` can chat or operate, only from this page itself, and the app never reads or stores your OpenClaw key; it uses the `openclaw` command. Each chat is an OpenClaw session of its own.
 
 It installs a LaunchAgent bound to your LAN interface with a generated bearer key (and optional Tailnet listener), shares the menu bar's live model sample without extra polling, and can show a **Learning & Hygiene** card (24h clean-run rate, benchmark score, and cleanup receipts): pass your assistant's root folder (the one holding `logs/run_metrics.jsonl`) as the fifth argument, after the interface and port: `bash mobile/install.sh CRON_DB SESSION_DB en0 8768 /path/to/assistant`.
 
