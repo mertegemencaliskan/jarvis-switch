@@ -357,6 +357,8 @@ class Chat:
             else:
                 self.steered = []
             answers = [m for m in shown if m["who"] == "jarvis"]
+            for m in answers:   # OpenClaw's own line for a file; here the file has a card
+                m["text"] = re.sub(r"(?m)^MEDIA:.*%s.*\n?" % re.escape("/" + self.saved["session"] + "/out/"), "", m["text"]).strip()
             for arrived, path in self.files.given(self.saved["session"]) if answers else []:
                 owner = next((m for m in reversed(answers) if m["start"] <= arrived * 1000 + 500), answers[0])
                 owner.setdefault("files", []).append(card(path, "out", self.saved["session"]))

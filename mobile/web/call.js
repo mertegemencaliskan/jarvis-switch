@@ -131,6 +131,7 @@ function subtitle(who, text) {
   box.scrollTop = box.scrollHeight;
   remember(text);
 }
+let waiting = false;   // a task from this call is in the chat
 async function start() {
   if (line || sound) return;
   if (!navigator.mediaDevices?.getUserMedia) { alert("Calls need the https address of this app."); return; }
@@ -146,6 +147,8 @@ async function start() {
   if (sound !== mine) return;
   line = new WebSocket(location.origin.replace(/^http/, "ws") + "/api/voice");
   line.binaryType = "arraybuffer";
+  line.onopen = () => line?.send('{"type":"app"}');
+  waiting = false;
   mine.onquiet = () => { if (line?.readyState === 1) line.send('{"type":"playback_done"}'); };
   line.onmessage = ({ data }) => {
     if (typeof data !== "string") { mine.play(new Int16Array(data)); return; }
@@ -154,6 +157,7 @@ async function start() {
     else if (m.type === "clear_audio") mine.quiet();
     else if (m.type === "transcript") subtitle("me", m.text);
     else if (m.type === "reply_chunk") subtitle("jarvis", m.text);
+    else if (m.type === "task") pages.chat.take(m.text).then((ok) => { waiting ||= ok; if (sound === mine) subtitle("task", ok ? "In the chat: " + m.text : "The chat did not take it."); });
     else if (m.type === "hangup") setTimeout(() => sound === mine && end(), Math.min(8000, Math.max(400, (mine.until - mine.audio.currentTime) * 1000 + 350)));
   };
   line.onclose = () => { if (sound === mine) { line = null; status("listening", "Call ended."); setTimeout(() => sound === mine && end(), 1200); } };
@@ -168,5 +172,7 @@ function end() {
 $("brain").onclick = () => { if (line?.readyState === 1 && sound.speaking) { sound.quiet(); line.send('{"type":"barge_in"}'); } };
 $("hangup").onclick = end;
 $("mute").onclick = () => { sound.muted = !sound.muted; $("mute").setAttribute("aria-pressed", sound.muted); };
-return { start, end };
+/** The chat has answered: he says so while the call still runs. */
+function answered(text) { if (waiting && line?.readyState === 1) { waiting = false; line.send(JSON.stringify({ type: "task_done", text: text.slice(0, 1500) })); } }
+return { start, end, answered };
 })();

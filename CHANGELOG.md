@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Ask for something in a call and it moves to the chat: the task runs there, files land there, and your assistant tells you when it is done.
+
 ## 0.7.0
 
 - Call your assistant from the chat: voice to voice, with its brain on the screen. The notes of your Obsidian vault move with both voices, and the ones it talks about light up.

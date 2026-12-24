@@ -141,9 +141,11 @@ async function refresh() {
   try {
     const next = await ask("/api/chat"), text = JSON.stringify(next);
     if (!shown) return;
+    const done = state?.busy && !next.busy;
     state = next;
     if (text !== seen || state.busy) draw();
     seen = text;
+    if (done) call.answered(state.messages.findLast((m) => m.who === "jarvis")?.text ?? "");
   } catch (error) { if (shown) problem(error.message); seen = ""; }
   clearTimeout(timer);
   if (shown) timer = setTimeout(refresh, state.busy ? 900 : 8000);
@@ -172,5 +174,5 @@ $("picker").onchange = () => { add($("picker").files); $("picker").value = ""; }
 box.addEventListener("paste", (event) => { if (event.clipboardData.files.length) { event.preventDefault(); add(event.clipboardData.files); } });
 $("chat").addEventListener("dragover", (event) => event.preventDefault());
 $("chat").addEventListener("drop", (event) => { event.preventDefault(); add(event.dataTransfer.files); });
-pages.chat = { open() { shown = true; refresh(); }, close() { shown = false; clearTimeout(timer); } };
+pages.chat = { take: (text) => act("/api/chat/send", { text, effort: effort ?? state?.effort }), open() { shown = true; refresh(); }, close() { shown = false; clearTimeout(timer); } };
 })();
