@@ -6,6 +6,6 @@
 brew install mertegemencaliskan/jarvis/jarvis-switch
 ```
 
-[Phone app](docs/DETAILS.md#jarvis-app) · [How it works](docs/DETAILS.md)
+[Phone app](https://github.com/mertegemencaliskan/jarvis-app) · [How it works](docs/DETAILS.md)
 
 [Jarvis](https://github.com/mertegemencaliskan/jarvis-main) · [Operator](https://github.com/mertegemencaliskan/jarvis-operator) · [Watt](https://github.com/mertegemencaliskan/jarvis-watt)

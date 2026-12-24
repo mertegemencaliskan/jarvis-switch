@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- The phone app has its own home: [Jarvis App](https://github.com/mertegemencaliskan/jarvis-app). It installs from there with the Homebrew version of Jarvis Switch.
+
 ## 0.7.1
 
 - Ask for something in a call and it moves to the chat: the task runs there, files land there, and your assistant tells you when it is done.

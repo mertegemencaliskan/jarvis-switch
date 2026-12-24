@@ -26,7 +26,13 @@ started_from="gui/$(id -u)"
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 
-bash "$repo_dir/scripts/build.sh" "$staging"
+if [[ -f "$repo_dir/scripts/build.sh" ]]; then
+  bash "$repo_dir/scripts/build.sh" "$staging"
+else   # the jarvis-app repository: the numbers come from the installed Jarvis Switch
+  switch_app="$(brew --prefix jarvis-switch 2>/dev/null || true)/JarvisSwitch.app"
+  [[ -d "$switch_app" ]] || { echo "First: brew install mertegemencaliskan/jarvis/jarvis-switch" >&2; exit 2; }
+  /usr/bin/ditto "$switch_app" "$staging/JarvisSwitch.app"
+fi
 /usr/bin/swift "$repo_dir/mobile/make_icons.swift" "$staging/icons" $("$staging/JarvisSwitch.app/Contents/MacOS/JarvisSwitch" --panel-icons)
 /bin/mkdir -p "$install_dir/web/icons" "$HOME/Library/LaunchAgents"
 /usr/bin/install -m 600 "$repo_dir/mobile/server.py" "$repo_dir/mobile/assistant.py" "$install_dir/"
