@@ -47,9 +47,9 @@ for symbol in icons {
 // The home screen of an iPhone wants 180, of an Android phone 192 and 512.
 for (name, pixels) in [("app", 180), ("app_192", 192), ("app_512", 512)] {
     try writeIcon(name, pixels: pixels) { rect in
-        let blue = NSColor(srgbRed: 0.29, green: 0.63, blue: 1, alpha: 1)
-        let violet = NSColor(srgbRed: 0.48, green: 0.41, blue: 1, alpha: 1)
-        NSGradient(starting: blue, ending: violet)?.draw(in: rect, angle: -45)
+        let blue = NSColor(srgbRed: 0.04, green: 0.56, blue: 0.98, alpha: 1)
+        let deepBlue = NSColor(srgbRed: 0.10, green: 0.35, blue: 0.62, alpha: 1)
+        NSGradient(starting: blue, ending: deepBlue)?.draw(in: rect, angle: -45)
         draw("brain.head.profile.fill", in: rect.insetBy(dx: rect.width * 0.22, dy: rect.width * 0.22), tint: .white)
     }
 }

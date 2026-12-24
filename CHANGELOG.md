@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Jarvis App: pure black with white text, in the familiar Switch colours. Sharper to read, and black pixels cost an OLED phone no power.
+
 ## 0.6.0
 
 - The phone page is now the Jarvis App, with three pages: Chat, Switch and Operator. It installs to the home screen of an iPhone or an Android phone.

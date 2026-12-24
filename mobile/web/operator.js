@@ -18,7 +18,7 @@ async function screen(device = target, box) {
     const draw = canvas.getContext("2d");
     canvas.width = shot.width; canvas.height = shot.height;
     draw.drawImage(image, 0, 0, shot.width, shot.height);
-    if (box) { draw.strokeStyle = "#ffd27a"; draw.lineWidth = 7; draw.strokeRect(...box.slice(0, 4)); }
+    if (box) { draw.strokeStyle = "#ffd60a"; draw.lineWidth = 7; draw.strokeRect(...box.slice(0, 4)); }
     const tiny = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     tiny.drawImage(image, 0, 0, 32, 20);
     if (!tiny.getImageData(0, 0, 32, 20).data.some((v, i) => i % 4 < 3 && v > 12)) throw Error("The screen is asleep");
