@@ -121,6 +121,7 @@ function draw() {
   const last = state.messages.findLastIndex((m) => !m.waiting);
   if (!state.messages.length) {
     show("messages", element("p", "empty", "Ask Jarvis anything."), state.problem && element("p", "problem", state.problem));
+    for (const child of list.children) child._sig = null;   // reused lines are not the old messages any more
   } else {
     const items = state.messages, had = [...list.children];
     items.forEach((m, i) => {

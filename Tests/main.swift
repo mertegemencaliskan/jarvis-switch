@@ -219,5 +219,20 @@ do {
     try? FileManager.default.removeItem(at: root)
 }
 
+do {
+    // PowerSampler must not spawn pmset every second while polling at 1 Hz.
+    var spawns = 0
+    let sampler = PowerSampler(readMode: { spawns += 1; return "Automatic" })
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    for sec in 0..<10 {
+        sampler.refreshMode(at: t0.addingTimeInterval(Double(sec)))
+        sampler.flushForTests()
+    }
+    check(spawns == 1, "power mode: polled at most once in 10 seconds (got \(spawns))")
+    sampler.refreshMode(at: t0.addingTimeInterval(16))
+    sampler.flushForTests()
+    check(spawns == 2, "power mode: refreshes again after 15 seconds (got \(spawns))")
+}
+
 print(failures == 0 ? "\nAll core tests passed." : "\n\(failures) failure(s).")
 exit(failures == 0 ? 0 : 1)

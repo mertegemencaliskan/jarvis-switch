@@ -451,9 +451,11 @@ final class PowerSampler {
     private let modeQueue = DispatchQueue(label: "jarvis-switch.power-mode", qos: .utility)
     private let sampleLock = NSLock()
     private let onChange: ((PowerStatus?) -> Void)?
+    private let readMode: () -> String
     private var metricsDir: String?
     private var sample: (status: PowerStatus, at: TimeInterval)?
     private var wakeObserver: NSObjectProtocol?
+    private var powerStateObserver: NSObjectProtocol?
     private var timer: DispatchSourceTimer?
     private var energy: EnergySampler?
     private var energyFailures = 0
@@ -463,12 +465,17 @@ final class PowerSampler {
     private var modePending = false
     private var external: Bool?
 
-    init(metricsDir: String? = nil, onChange: ((PowerStatus?) -> Void)? = nil) {
+    init(metricsDir: String? = nil, readMode: @escaping () -> String = powerMode, onChange: ((PowerStatus?) -> Void)? = nil) {
         self.metricsDir = metricsDir
+        self.readMode = readMode
         self.onChange = onChange
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
             self.queue.async { self.reset() }
+        }
+        powerStateObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { self.modeTime = .distantPast }
         }
     }
 
@@ -478,6 +485,7 @@ final class PowerSampler {
 
     deinit {
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        if let powerStateObserver { NotificationCenter.default.removeObserver(powerStateObserver) }
     }
 
     var latest: PowerStatus? {
@@ -550,17 +558,22 @@ final class PowerSampler {
         publish(status)
     }
 
-    private func refreshMode(at time: Date) {
-        guard !modePending, time.timeIntervalSince(modeTime) >= 0.9 else { return }
+    func refreshMode(at time: Date) {
+        guard !modePending, time.timeIntervalSince(modeTime) >= 14.5 else { return }
         modeTime = time
         modePending = true
         modeQueue.async { [self] in
-            let reading = powerMode()
+            let reading = readMode()
             queue.async { [self] in
                 modePending = false
                 if modeTime == time { mode = reading }
             }
         }
+    }
+
+    func flushForTests() {
+        modeQueue.sync {}
+        queue.sync {}
     }
 
     private func publish(_ reading: PowerStatus?) {
