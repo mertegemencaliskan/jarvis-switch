@@ -328,7 +328,12 @@ class Handler(BaseHTTPRequestHandler):
         elif not size.isdigit() or int(size) > (PIECE if self.path.startswith("/api/chat/upload?") else 1_000_000):
             self.send_body(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         else:
-            self.act("POST", self.rfile.read(int(size)))
+            length = int(size)
+            body = self.rfile.read(length)
+            if len(body) != length:
+                self.send_body(HTTPStatus.BAD_REQUEST)
+                return
+            self.act("POST", body)
 
     def do_GET(self):
         if not self.known():

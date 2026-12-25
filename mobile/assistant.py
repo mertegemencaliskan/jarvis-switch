@@ -103,8 +103,10 @@ class Files:
             folder = self.folder(session, "in")
             part = folder / ("." + number + ".part")
             have = part.stat().st_size if part.exists() else 0
-            if at != have or have + len(body) > size:
+            if at != have:
                 return {"have": have}
+            if (size > 0 and not body) or have + len(body) > size:
+                raise ValueError("bad piece")
             if shutil.disk_usage(folder).free - (size - have) < KEEP_FREE:
                 raise Refused("Not enough free space on the Mac.")
             with part.open("ab") as out:
@@ -317,7 +319,7 @@ class Chat:
 
     def finish(self, worker, name):
         code = worker.wait()
-        pathlib.Path(name).unlink()
+        pathlib.Path(name).unlink(missing_ok=True)
         with self.lock:
             self.cached = None
             if code and not self.problem and self.change is None and worker is self.worker:

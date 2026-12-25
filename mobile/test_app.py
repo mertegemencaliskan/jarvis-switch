@@ -171,6 +171,29 @@ class ChatTests(unittest.TestCase):
         with unittest.mock.patch.object(assistant, "KEEP_FREE", 10**18), self.assertRaises(assistant.Refused):
             self.chat.files.upload(self.chat.saved["session"], {"id": "abcdef12", "name": "a", "at": "0", "size": "3"}, b"abc")
 
+    def test_empty_or_oversized_upload_piece_is_rejected_not_retried_forever(self):
+        session = self.chat.saved["session"]
+        with self.assertRaises(ValueError):
+            self.chat.files.upload(session, {"id": "abcdef12", "name": "a.bin", "at": "0", "size": "6"}, b"")
+        with self.assertRaises(ValueError):
+            self.chat.files.upload(session, {"id": "abcdef12", "name": "a.bin", "at": "0", "size": "6"}, b"1234567")
+
+    def test_truncated_post_body_is_rejected_before_acting(self):
+        import io
+        called = []
+        handler = object.__new__(server.Handler)
+        handler.path = "/api/chat/upload?id=abcdef12&name=a.bin&at=0&size=6"
+        handler.headers = {"Content-Length": "6"}
+        handler.rfile = io.BytesIO(b"ab")
+        handler.known = lambda: True
+        handler.same_page = lambda: True
+        handler.act = lambda *a: called.append(a)
+        statuses = []
+        handler.send_body = lambda status, *a, **kw: statuses.append(status)
+        handler.do_POST()
+        self.assertEqual(called, [])
+        self.assertEqual(statuses, [server.HTTPStatus.BAD_REQUEST])
+
     def test_live_text_and_plan(self):
         self.answers["chat.history"] = {**HISTORY, "messages": HISTORY["messages"][:3],
                                         "inFlightRun": {"text": "No", "plan": {"steps": [{"step": "Look", "status": "completed"}]}}}
