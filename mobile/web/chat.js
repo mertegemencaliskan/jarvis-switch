@@ -119,9 +119,26 @@ function draw() {
   const list = $("messages"), low = atEnd;
   const was = list.querySelector(".working");
   const last = state.messages.findLastIndex((m) => !m.waiting);
-  show("messages", ...(state.messages.length ? state.messages.map((m, i) => message(m, state.busy && i === last)) : [element("p", "empty", "Ask Jarvis anything.")]),
-    state.problem && element("p", "problem", state.problem));
-  if (was && !state.busy) was.querySelector(".work").open = false;   // done: the answer matters now, the steps stay one tap away
+  if (!state.messages.length) {
+    show("messages", element("p", "empty", "Ask Jarvis anything."), state.problem && element("p", "problem", state.problem));
+  } else {
+    const items = state.messages, had = [...list.children];
+    items.forEach((m, i) => {
+      const live = state.busy && i === last, sig = live ? null : JSON.stringify(m);
+      if (sig && had[i]?._sig === sig) return;
+      const fresh = message(m, live);
+      if (had[i]) morph(had[i], fresh); else list.append(fresh);
+      list.children[i]._sig = sig;
+    });
+    const tail = state.problem ? element("p", "problem", state.problem) : null;
+    if (tail) {
+      if (had[items.length]) morph(had[items.length], tail); else list.append(tail);
+      list.children[items.length]._sig = null;
+    }
+    had.slice(items.length + (tail ? 1 : 0)).forEach((child) => child.remove());
+  }
+  const work = was?.querySelector(".work");
+  if (work && !state.busy) work.open = false;   // done: the answer matters now, the steps stay one tap away
   if (low) list.scrollTop = list.scrollHeight;
   buttons();
   const [used, all] = state.context;

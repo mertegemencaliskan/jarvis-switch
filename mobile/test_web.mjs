@@ -211,3 +211,58 @@ test("ask() aborts a hung fetch after timeout and chat refresh ignores stale res
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(chatEnv.byId.get("messages").querySelector(".problem"), null, "stale error must not overwrite live chat");
 });
+
+test("long chat does not crash when working slot becomes user message and skips re-rendering unchanged history", async () => {
+  const history = [];
+  for (let i = 0; i < 29; i++) {
+    history.push({ who: "you", text: "Question " + i, at: i * 2 + 1 });
+    history.push({
+      who: "jarvis", text: "Answer **bold** `code` " + i + "\n\n- item 1\n- item 2",
+      at: i * 2 + 2, start: i * 2 + 1, tokens: 50,
+      steps: [{ kind: "thinking", text: "thought " + i }],
+    });
+  }
+  const responses = [
+    // Tick 1: 60 messages, last is live jarvis (.working)
+    {
+      session: "app-1", effort: "Medium", efforts: ["Medium"], busy: true, waiting: "", problem: "",
+      messages: [...history, { who: "you", text: "Last Q", at: 100 }, { who: "jarvis", text: "Working...", at: 101, start: 100, tokens: 5, steps: [] }],
+      plan: [], context: [500, 1000],
+    },
+    // Tick 2: still busy, same 59 historical messages + slightly updated live message
+    {
+      session: "app-1", effort: "Medium", efforts: ["Medium"], busy: true, waiting: "", problem: "",
+      messages: [...history, { who: "you", text: "Last Q", at: 100 }, { who: "jarvis", text: "Working more...", at: 102, start: 100, tokens: 10, steps: [] }],
+      plan: [], context: [510, 1000],
+    },
+    // Tick 3: busy becomes false AND window slid so index 59 is now a user message (no .work child!)
+    {
+      session: "app-1", effort: "Medium", efforts: ["Medium"], busy: false, waiting: "", problem: "",
+      messages: [...history.slice(1), { who: "you", text: "Last Q", at: 100 }, { who: "jarvis", text: "Done", at: 103, start: 100, tokens: 12, steps: [] }, { who: "you", text: "Next Q", at: 104 }],
+      plan: [], context: [520, 1000],
+    },
+  ];
+  let idx = 0, created = 0;
+  const env = loadScripts(["app.js", "chat.js"], {
+    fetch: async () => ({ ok: true, status: 200, json: async () => responses[idx++] }),
+  });
+  const origCreate = env.document.createElement.bind(env.document);
+  env.document.createElement = (tag) => { created++; return origCreate(tag); };
+
+  const pages = env.eval("pages");
+  pages.chat.open();
+  await new Promise((r) => setTimeout(r, 10));
+  const firstTickElements = created;
+  assert.ok(firstTickElements > 200, "initial render builds full chat DOM");
+
+  // Tick 2: run scheduled poll timer
+  created = 0;
+  env.timers.filter((t) => !t.cleared).at(-1).fn();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(created < 30, `expected <30 elements created on live tick, got ${created} (full chat was re-rendered)`);
+
+  // Tick 3: window shifts and busy ends; must not throw on missing .work inside morphed node
+  env.timers.filter((t) => !t.cleared).at(-1).fn();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(env.byId.get("messages").querySelector(".problem"), null, "draw() must not crash when .working slot shifts to user message");
+});
