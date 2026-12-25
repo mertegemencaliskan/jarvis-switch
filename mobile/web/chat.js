@@ -4,7 +4,7 @@
 
 (() => {
 const box = $("question");
-let shown = false, timer = null, state = null, seen = "", effort = null, theirs = null;
+let shown = false, timer = null, pending = null, state = null, seen = "", effort = null, theirs = null;
 const count = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "K" : String(n));
 const time = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
 
@@ -138,17 +138,22 @@ function problem(text) { state = { messages: [], plan: [], efforts: [], context:
 async function refresh() {
   clearTimeout(timer);
   if (!shown) return;
+  pending?.abort();
+  const mine = pending = new AbortController();
   try {
-    const next = await ask("/api/chat"), text = JSON.stringify(next);
-    if (!shown) return;
+    const next = await ask("/api/chat", undefined, undefined, { signal: mine.signal, timeout: 10000 }), text = JSON.stringify(next);
+    if (!shown || pending !== mine) return;
     const done = state?.busy && !next.busy;
     state = next;
     if (text !== seen || state.busy) draw();
     seen = text;
     if (done) call.answered(state.messages.findLast((m) => m.who === "jarvis")?.text ?? "");
-  } catch (error) { if (shown) problem(error.message); seen = ""; }
+  } catch (error) {
+    if (!shown || pending !== mine) return;
+    problem(error.message); seen = "";
+  }
   clearTimeout(timer);
-  if (shown) timer = setTimeout(refresh, state.busy ? 900 : 8000);
+  if (shown && pending === mine) timer = setTimeout(refresh, state.busy ? 900 : 8000);
 }
 async function act(path, body = {}) {
   try { await ask(path, body); await refresh(); return true; } catch (error) { problem(error.message); return false; }
@@ -174,5 +179,5 @@ $("picker").onchange = () => { add($("picker").files); $("picker").value = ""; }
 box.addEventListener("paste", (event) => { if (event.clipboardData.files.length) { event.preventDefault(); add(event.clipboardData.files); } });
 $("chat").addEventListener("dragover", (event) => event.preventDefault());
 $("chat").addEventListener("drop", (event) => { event.preventDefault(); add(event.dataTransfer.files); });
-pages.chat = { take: (text) => act("/api/chat/send", { text, effort: effort ?? state?.effort }), open() { shown = true; refresh(); }, close() { shown = false; clearTimeout(timer); } };
+pages.chat = { take: (text) => act("/api/chat/send", { text, effort: effort ?? state?.effort }), open() { shown = true; refresh(); }, close() { shown = false; clearTimeout(timer); pending?.abort(); pending = null; } };
 })();

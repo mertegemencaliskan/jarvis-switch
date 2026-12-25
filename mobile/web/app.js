@@ -41,12 +41,17 @@ function show(id, ...children) {
 }
 
 /** Ask this Mac. A refusal arrives as one plain sentence. */
-async function ask(path, body, type = "application/json") {
+async function ask(path, body, type = "application/json", opts = {}) {
   const request = body === undefined ? { headers } : {
     method: "POST", headers: { "Content-Type": type, "X-Jarvis-App": "1" }, body: body instanceof Blob ? body : JSON.stringify(body),
   };
+  const control = new AbortController(), stop = () => control.abort();
+  const ms = opts.timeout ?? (body === undefined ? 15000 : 65000);
+  if (opts.signal?.aborted) stop(); else opts.signal?.addEventListener("abort", stop, { once: true });
+  const limit = ms > 0 ? setTimeout(stop, ms) : null;
   let response;
-  try { response = await fetch(path, { ...request, cache: "no-store" }); } catch { throw Error("Your Mac can't be reached."); }
+  try { response = await fetch(path, { ...request, cache: "no-store", signal: control.signal }); } catch { throw Error("Your Mac can't be reached."); }
+  finally { clearTimeout(limit); opts.signal?.removeEventListener("abort", stop); }
   const value = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(value.error ?? "That didn't work.");
   return value;

@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), "web");
+
+function makeDom() {
+  class Node {
+    constructor(nodeType, nodeName) {
+      this.nodeType = nodeType;
+      this.nodeName = nodeName;
+      this.childNodes = [];
+      this.parentNode = null;
+    }
+    get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+    get firstElementChild() { return this.children[0] ?? null; }
+    get lastElementChild() { return this.children[this.children.length - 1] ?? null; }
+    append(...items) {
+      for (const item of items) {
+        if (item == null || item === false) continue;
+        const node = typeof item === "object" ? item : new TextNode(String(item));
+        if (node.parentNode) node.remove();
+        node.parentNode = this;
+        this.childNodes.push(node);
+      }
+    }
+    prepend(...items) {
+      const nodes = items.filter((i) => i != null && i !== false).map((i) => (typeof i === "object" ? i : new TextNode(String(i))));
+      for (const n of nodes) { if (n.parentNode) n.remove(); n.parentNode = this; }
+      this.childNodes.unshift(...nodes);
+    }
+    replaceChildren(...items) {
+      for (const c of this.childNodes) c.parentNode = null;
+      this.childNodes = [];
+      this.append(...items);
+    }
+    remove() {
+      if (!this.parentNode) return;
+      const i = this.parentNode.childNodes.indexOf(this);
+      if (i >= 0) this.parentNode.childNodes.splice(i, 1);
+      this.parentNode = null;
+    }
+    replaceWith(fresh) {
+      if (!this.parentNode) return;
+      const i = this.parentNode.childNodes.indexOf(this);
+      if (fresh.parentNode) fresh.remove();
+      fresh.parentNode = this.parentNode;
+      this.parentNode.childNodes[i] = fresh;
+      this.parentNode = null;
+    }
+  }
+  class TextNode extends Node {
+    constructor(data) { super(3, "#text"); this.data = data; }
+  }
+  class Element extends Node {
+    constructor(tag) {
+      super(1, tag.toUpperCase());
+      this.tag = tag.toLowerCase();
+      this.attrs = new Map();
+      this.dataset = {};
+      this.style = {
+        _props: new Map(),
+        setProperty(k, v) { this._props.set(k, String(v)); },
+        get cssText() { return [...this._props.entries()].map(([k, v]) => `${k}:${v}`).join(";"); },
+        set cssText(v) { this._props.clear(); },
+      };
+      this.className = "";
+      this.title = "";
+      this.hidden = false;
+      this.disabled = false;
+      this.value = "";
+      this.placeholder = "";
+      this.open = false;
+      this.scrollTop = 0;
+      this.scrollHeight = 100;
+      this.clientHeight = 100;
+      this.listeners = new Map();
+      this.classList = {
+        add: (c) => { const s = new Set(this.className.split(/\s+/).filter(Boolean)); s.add(c); this.className = [...s].join(" "); },
+        remove: (c) => { const s = new Set(this.className.split(/\s+/).filter(Boolean)); s.delete(c); this.className = [...s].join(" "); },
+        contains: (c) => this.className.split(/\s+/).filter(Boolean).includes(c),
+        toggle: (c, f) => (f ? this.classList.add(c) : this.classList.remove(c)),
+      };
+    }
+    get textContent() { return this.childNodes.map((c) => (c.nodeType === 3 ? c.data : c.textContent)).join(""); }
+    set textContent(v) { this.replaceChildren(v === "" ? null : String(v)); }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    hasAttribute(k) { return this.attrs.has(k); }
+    removeAttribute(k) { this.attrs.delete(k); }
+    addEventListener(type, fn) { if (!this.listeners.has(type)) this.listeners.set(type, []); this.listeners.get(type).push(fn); }
+    cloneNode() { const e = new Element(this.tag); e.className = this.className; e.id = this.id; return e; }
+    querySelector(sel) {
+      const cls = sel.startsWith(".") ? sel.slice(1) : null;
+      for (const c of this.children) {
+        if (cls && c.classList.contains(cls)) return c;
+        const hit = c.querySelector(sel);
+        if (hit) return hit;
+      }
+      return null;
+    }
+  }
+  const byId = new Map();
+  for (const id of ["pages", "menu", "chat", "messages", "composer", "files", "attach", "picker", "question",
+    "send", "dial", "stop", "efforts", "context", "new", "switch", "header", "sections", "freshness",
+    "operator", "look", "screen", "log", "approval", "wish", "yes", "no", "targets", "modes", "order",
+    "wanted", "aloud", "talk", "halt", "call", "brain", "mood", "subtitles", "mute", "hangup"]) {
+    const el = new Element("div");
+    el.id = id;
+    byId.set(id, el);
+  }
+  const document = {
+    hidden: false,
+    documentElement: new Element("html"),
+    getElementById: (id) => byId.get(id),
+    createElement: (tag) => new Element(tag),
+    addEventListener() {},
+  };
+  return { document, byId, Node: { TEXT_NODE: 3 }, Element };
+}
+
+function loadScripts(names, overrides = {}) {
+  const { document, byId, Node } = makeDom();
+  const timers = [];
+  const ctx = {
+    document,
+    Node,
+    location: { hash: "", origin: "https://studio.example.ts.net", reload() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    navigator: { maxTouchPoints: 0, standalone: false },
+    matchMedia: () => ({ matches: false }),
+    performance: { now: () => Date.now() },
+    URLSearchParams,
+    AbortController,
+    Blob,
+    Error,
+    Date,
+    Math,
+    JSON,
+    Array,
+    Object,
+    Promise,
+    Uint8Array,
+    crypto: { getRandomValues: (a) => a.fill(1) },
+    addEventListener() {},
+    scrollTo() {},
+    call: { start() {}, answered() {} },
+    setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+    clearTimeout(t) { if (t) t.cleared = true; },
+    setInterval: () => 0,
+    clearInterval() {},
+    fetch: overrides.fetch ?? (async () => ({ ok: true, status: 200, json: async () => ({}) })),
+    ...overrides,
+  };
+  vm.createContext(ctx);
+  for (const name of names) {
+    vm.runInContext(fs.readFileSync(path.join(WEB, name), "utf8"), ctx, { filename: name });
+  }
+  return { ctx, byId, timers, document, eval: (code) => vm.runInContext(code, ctx) };
+}
+
+test("ask() aborts a hung fetch after timeout and chat refresh ignores stale responses", async () => {
+  // 1. ask() must pass an AbortSignal and abort on timeout so a dropped TCP connection cannot hang forever.
+  let seenSignal = null;
+  const env = loadScripts(["app.js"], {
+    setTimeout,
+    clearTimeout,
+    fetch: (_url, init) => new Promise((_resolve, reject) => {
+      seenSignal = init?.signal ?? null;
+      if (seenSignal) seenSignal.addEventListener("abort", () => reject(new Error("aborted")));
+      else setTimeout(() => reject(new Error("no signal passed")), 50);
+    }),
+  });
+  await assert.rejects(
+    () => env.ctx.ask("/api/chat", undefined, "application/json", { timeout: 30 }),
+    /Your Mac can't be reached/,
+  );
+  assert.ok(seenSignal?.aborted, "ask() should pass an AbortSignal and abort it on timeout");
+
+  // 2. A stale /api/chat failure from before a reconnect must not overwrite a fresh successful state.
+  const calls = [];
+  const chatEnv = loadScripts(["app.js", "chat.js"], {
+    fetch: (_url, init) => new Promise((resolve, reject) => {
+      calls.push({ resolve, reject, signal: init?.signal });
+    }),
+  });
+  const pages = chatEnv.eval("pages");
+  pages.chat.open();
+  assert.equal(calls.length, 1);
+  // Simulate lock/unlock reconnect while first request is still hung:
+  pages.chat.close();
+  assert.equal(calls[0].signal.aborted, true, "close() should abort in-flight /api/chat request");
+  pages.chat.open();
+  assert.equal(calls.length, 2);
+  // Second request succeeds with fresh data:
+  calls[1].resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      session: "app-1", effort: "Medium", efforts: ["Fast", "Medium"],
+      busy: false, waiting: "", problem: "",
+      messages: [{ who: "you", text: "hi", at: 1 }], plan: [], context: [10, 100],
+    }),
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  // First (stale) request now fails:
+  calls[0].reject(new Error("network timeout"));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(chatEnv.byId.get("messages").querySelector(".problem"), null, "stale error must not overwrite live chat");
+});

@@ -4,7 +4,7 @@
 // Risky steps wait for a tap; a voice in the room can never allow one.
 
 (() => {
-let target = "auto", mode = "drive", turn = 0, waiting = null, shown = false, timer = null, picture = "", asleep = false;
+let target = "auto", mode = "drive", turn = 0, waiting = null, shown = false, timer = null, looking = null, picture = "", asleep = false;
 let sound = null, talking = false, aloud = true, working = false, next = null;
 try { aloud = localStorage.getItem("aloud") !== "no"; } catch { /* private browsing */ }
 try { mode = localStorage.getItem("mode") ?? mode; } catch { /* private browsing */ }
@@ -46,14 +46,18 @@ async function say(text, mine) {
 async function look(box) {
   clearTimeout(timer);
   if (!shown) return;
+  looking?.abort();
+  const mine = looking = new AbortController();
   const canvas = $("screen"), draw = canvas.getContext("2d");
   try {
-    const shot = await ask("/api/operator/screen?target=" + (target === "pc" ? "pc" : "mac"));
+    const shot = await ask("/api/operator/screen?target=" + (target === "pc" ? "pc" : "mac"), undefined, undefined, { signal: mine.signal, timeout: 10000 });
+    if (!shown || looking !== mine) return;
     if (shot.jpeg !== picture || box) {
       picture = shot.jpeg;
       const image = new Image(), tiny = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
       image.src = "data:image/jpeg;base64," + shot.jpeg;
       await image.decode();
+      if (!shown || looking !== mine) return;
       tiny.drawImage(image, 0, 0, 32, 20);
       asleep = !tiny.getImageData(0, 0, 32, 20).data.some((v, i) => i % 4 < 3 && v > 12);
       if (asleep) throw Error("Tap to wake the screen");
@@ -62,9 +66,12 @@ async function look(box) {
       if (box) { draw.strokeStyle = "#ffd60a"; draw.lineWidth = 7; draw.strokeRect(...box.slice(0, 4)); }
     } else if (asleep) throw Error("Tap to wake the screen");
     canvas.hidden = false; $("look").classList.add("seen");
-  } catch (error) { canvas.hidden = true; $("look").classList.remove("seen"); $("look").lastElementChild.textContent = error.message; if (!asleep) picture = ""; }
+  } catch (error) {
+    if (!shown || looking !== mine) return;
+    canvas.hidden = true; $("look").classList.remove("seen"); $("look").lastElementChild.textContent = error.message; if (!asleep) picture = "";
+  }
   clearTimeout(timer);
-  if (shown) timer = setTimeout(look, box ? 5000 : $("look").classList.contains("seen") ? 900 : 4000);
+  if (shown && looking === mine) timer = setTimeout(look, box ? 5000 : $("look").classList.contains("seen") ? 900 : 4000);
 }
 
 async function run(path, body, text) {
@@ -153,6 +160,6 @@ pages.operator = {
       if (first && !waiting) approval(first.id, first.steps ?? [first.line]);
     } catch (error) { if (shown) log("jarvis", error.message); }
   },
-  close() { shown = false; clearTimeout(timer); silent(); sound?.close(); sound = null; },
+  close() { shown = false; clearTimeout(timer); looking?.abort(); looking = null; silent(); sound?.close(); sound = null; },
 };
 })();
