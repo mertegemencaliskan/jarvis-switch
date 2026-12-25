@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4
+
+- The phone app recovers by itself when a request hangs, and old answers can no longer overwrite new ones.
+- Long chats stay smooth: only messages that changed are drawn again.
+- A broken upload piece is refused at once instead of being sent forever.
+- Less background work on the Mac: the power mode is read every 15 seconds, not every second.
+
 ## 0.7.3
 
 - The phone app fills the whole iPhone screen when opened from the Home Screen. The empty strip under the message box is gone.
