@@ -62,6 +62,8 @@ func demoSnapshot() -> Snapshot {
                     etaMs: (now.timeIntervalSince1970 + 5400) * 1000, etaFor: "task"),
         HorizonTask(title: "Tax folder", percent: 100, state: "done", step: nil, goal: nil, toFix: 0, etaMs: nil, etaFor: nil),
     ], measures: [HorizonMeasure(title: "Runs without friction", baseline: 71, now: 95, unit: "%", higherIsBetter: true, since: "2026-10-01")])
+    s.drives = DriveStatus(updatedAt: now, drives: [DriveWrites(name: "Internal", today: 38e9, total: 21.4e12),
+                                                    DriveWrites(name: "Backup", today: 112e9, total: 5.2e12)])
     s.schedule = [
         ScheduleRow(name: "Morning briefing", enabled: true, kind: "cron", expression: "30 8 * * *", next: now.addingTimeInterval(86_400), running: true),
         ScheduleRow(name: "Weekly review", enabled: true, kind: "cron", expression: "0 9 * * 1", next: now.addingTimeInterval(200_000)),

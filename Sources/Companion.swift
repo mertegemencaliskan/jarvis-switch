@@ -173,9 +173,11 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
             learningAt = tick
             snapshot.learning = probeLearning(metricsDir: metrics())
             snapshot.horizon = probeHorizon(metricsDir: metrics())
+            snapshot.drives = probeDrives()
         } else {
             snapshot.learning = previous.learning
             snapshot.horizon = previous.horizon
+            snapshot.drives = previous.drives
         }
         snapshot.schedule = schedule?.rows
         snapshot.updatedAt = Date()

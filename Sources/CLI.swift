@@ -15,6 +15,7 @@ func probeOnce(_ r: Resolved, sampleSpeed: Bool = true) -> Snapshot {
     s.power = samplePowerOnce(metricsDir: r.metricsDir)
     s.learning = probeLearning(metricsDir: r.metricsDir)
     s.horizon = probeHorizon(metricsDir: r.metricsDir)
+    s.drives = probeDrives()
     s.updatedAt = Date()
     if sampleSpeed && s.model.requests.contains(where: { $0.phase == "decode" }) {
         Thread.sleep(forTimeInterval: 1)
@@ -172,6 +173,7 @@ func statusJSON(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         out["learning"] = lr
     }
     if let h = s.horizon.flatMap(horizonJSON) { out["horizon"] = h }
+    if let d = s.drives { out["drives"] = d.drives.map { ["name": $0.name, "todayBytes": $0.today, "totalBytes": $0.total, "wholeLife": $0.since == nil] as [String: Any] } }
 
     var off: [String: Any] = ["configured": offloadConfigured, "active": s.offload.active]
     if let v = s.offload.mode { off["mode"] = v }
@@ -278,6 +280,10 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         out.append("  \(l.totalRuns) runs · \(l.frictionRuns) friction · \(l.failedRuns) failed · \(l.cleanPercent)% clean")
         if let ep = l.evalPassed, let et = l.evalTotal { out.append("  RSI benchmark: \(ep)/\(et) offline tests") }
         if let d = l.lastCleanupDate { out.append("  Auto-cleanup: \(l.lastCleanupCount) quarantined · \(d)") }
+    }
+    if let d = s.drives {
+        out.append("Drives")
+        for x in d.drives { out.append("  \(x.name): \(formatWritten(x.today)) today · \(formatWritten(x.total)) in total") }
     }
     if let h = s.horizon {
         out.append("Horizon")

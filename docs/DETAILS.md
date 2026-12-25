@@ -212,6 +212,8 @@ replies. If your commands do not keep a "paused" marker file themselves, the app
 
 Chat, calls, Switch and Operator on your phone: [Jarvis App](https://github.com/mertegemencaliskan/jarvis-app).
 
+**Drives** (Mac and phone) shows what each connected drive has written today and in total. It reads the `drives.json` that WriteBrake keeps; without WriteBrake there is no card.
+
 **Horizon** (Mac and phone) shows long tasks with a progress bar, the current step, open points and a finish time. Your assistant writes `state/horizon.json` in the same root folder; without the file there is no card:
 
 ```json

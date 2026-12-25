@@ -12,6 +12,7 @@ struct Snapshot {
     var power: PowerStatus?
     var learning: LearningStatus?
     var horizon: HorizonStatus?
+    var drives: DriveStatus?
     var schedule: [ScheduleRow]?
     /// Tokens per second measured between the last two refreshes while the model was writing.
     var liveTokensPerSecond: Double?
@@ -265,6 +266,7 @@ final class Store: ObservableObject {
                 if cronPath == nil { s.activity = self.snap.activity }
                 s.learning = self.snap.learning
                 s.horizon = self.snap.horizon
+                s.drives = self.snap.drives
                 s.power = self.snap.power
                 self.snap = s
                 self.fastProbing = false
@@ -290,6 +292,7 @@ final class Store: ObservableObject {
             let cliAct: ActivityStatus? = wantCliJobs ? (gw.live ? probeActivity(cli: cfg.cli, env: cfg.cliEnv) : ActivityStatus()) : nil
             let learn: LearningStatus? = wantLearning ? probeLearning(metricsDir: cfg.metricsDir) : nil
             let horizon: HorizonStatus? = wantLearning ? probeHorizon(metricsDir: cfg.metricsDir) : nil
+            let drives: DriveStatus? = wantLearning ? probeDrives() : nil
             let storePath: String? = (wantStore && gw.live) ? sessionStorePath(cli: cfg.cli, env: cfg.cliEnv) : nil
             let latest: String? = wantUpdate ? latestReleaseTag(repo: repoSlug) : nil
             DispatchQueue.main.async {
@@ -302,7 +305,7 @@ final class Store: ObservableObject {
                     if wantReady { self.lastReadiness = now }
                 }
                 if let cliAct { s.activity = cliAct }
-                if wantLearning { s.horizon = horizon }
+                if wantLearning { s.horizon = horizon; s.drives = drives }
                 if let learn { s.learning = learn; self.lastJobs = now } else if wantCliJobs { self.lastJobs = now }
                 if wantStore {
                     self.lastSessionLookup = now

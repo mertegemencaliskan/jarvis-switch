@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.5
+
+- New: Drives. What every drive, internal and external, has written today and in total, read from WriteBrake's own log.
+
 ## 0.7.4
 
 - The phone app recovers by itself when a request hangs, and old answers can no longer overwrite new ones.

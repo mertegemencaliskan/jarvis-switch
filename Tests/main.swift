@@ -185,6 +185,24 @@ do {
 }
 
 do {
+    let utc = TimeZone(identifier: "UTC")!, now = Date(timeIntervalSince1970: 1_800_000_000)   // 2027-01-15
+    func log(_ day: String) -> DriveStatus? {
+        parseDrives(Data("""
+        {"at":1799999000,"drives":{"a":{"model":"USB","name":"Backup","internal":false,"connected":true,"first":1799000000,"counted":2e9,"day":"\(day)","today":1e9},
+        "b":{"model":"APPLE","name":"Internal","internal":true,"connected":true,"first":1,"counted":5,"day":"\(day)","today":7e10,"life":2.948e13},
+        "c":{"model":"Old","name":"","internal":false,"connected":false,"first":1,"counted":5,"day":"\(day)","today":0}}}
+        """.utf8), now: now, timeZone: utc)
+    }
+    let d = log("2027-01-15")
+    check(d?.drives.map(\.name) == ["Internal", "Backup"], "drives: internal first, unplugged ones hidden")
+    check(d?.drives[0].total == 2.948e13 && d?.drives[0].since == nil && d?.drives[1].since != nil, "drives: whole life or since the first day")
+    check(log("2027-01-14")?.drives[0].today == 0, "drives: yesterday is not today")
+    check(d?.isStale(at: now) == false && d?.isStale(at: now.addingTimeInterval(3600)) == true, "drives: old log is marked")
+    check(parseDrives(Data("{".utf8)) == nil, "drives: broken log shows no card")
+    check(formatWritten(2.948e13) == "29.5 TB" && formatWritten(7e10) == "70 GB" && formatWritten(1.25e9) == "1.2 GB" && formatWritten(3e6) == "3 MB", "drives: decimal units")
+}
+
+do {
     // -737 mA × 13072 mV, read from a real Mac while the adapter carried 84.7 W
     check(abs((batteryWatts(currentBytes: [0x1F, 0xFD], voltageBytes: [0x10, 0x33]) ?? 0) + 9.634) < 0.01, "battery sensor is signed")
     check(batteryWatts(currentBytes: [0, 0], voltageBytes: [0, 0]) == nil && batteryWatts(currentBytes: [1], voltageBytes: [1, 2]) == nil, "battery sensor missing")
