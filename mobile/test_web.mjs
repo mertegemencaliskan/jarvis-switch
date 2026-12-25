@@ -266,3 +266,25 @@ test("long chat does not crash when working slot becomes user message and skips 
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(env.byId.get("messages").querySelector(".problem"), null, "draw() must not crash when .working slot shifts to user message");
 });
+
+test("switch page backs off when Mac is unreachable and retries immediately on online", async () => {
+  const listeners = new Map();
+  let now = 1000;
+  const env = loadScripts(["app.js", "switch.js"], {
+    performance: { now: () => now },
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    fetch: async () => { now += 2500; throw new Error("network down"); },
+  });
+  const pages = env.eval("pages");
+  pages.switch.open();
+  await new Promise((r) => setTimeout(r, 10));
+  const delays = [];
+  for (let i = 0; i < 4; i++) {
+    const next = env.timers.filter((t) => !t.cleared).at(-1);
+    delays.push(next.ms);
+    next.fn();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.ok(delays[0] >= 2000 && delays[3] >= 15000, `expected exponential backoff up to 15s, got ${JSON.stringify(delays)}`);
+  assert.ok(listeners.has("online"), "switch page should listen for online event to reconnect immediately");
+});

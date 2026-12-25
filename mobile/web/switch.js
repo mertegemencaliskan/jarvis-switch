@@ -73,6 +73,7 @@ function waiting(message) {
 
 let pending = null;
 let timer = null;
+let fails = 0;
 async function refresh() {
   if (!shown || document.hidden || pending) return;
   const start = performance.now();
@@ -85,26 +86,32 @@ async function refresh() {
       waiting("Open your private link");
       retry = false;
     } else if (response.status === 202) {
+      fails = 0;
       waiting("Connecting to the Mac…");
     } else if (response.ok) {
+      fails = 0;
       render(await response.json());
       $("sections").classList.remove("old");
     } else {
+      fails++;
       waiting("Connection interrupted");
     }
   } catch {
+    fails++;
     if (!document.hidden) waiting("Waiting for the Mac…");
   } finally {
     clearTimeout(timeout);
     pending = null;
-    if (retry && shown && !document.hidden) timer = setTimeout(refresh, Math.max(0, 1000 - (performance.now() - start)));
+    const wait = fails ? Math.min(15000, 1000 * 2 ** Math.min(fails, 4)) : Math.max(0, 1000 - (performance.now() - start));
+    if (retry && shown && !document.hidden) timer = setTimeout(refresh, wait);
   }
 }
 
+addEventListener("online", () => { if (shown && !document.hidden) { fails = 0; clearTimeout(timer); refresh(); } });
 
 let shown = false;
 pages.switch = {
-  open() { shown = true; clearTimeout(timer); refresh(); },
+  open() { shown = true; fails = 0; clearTimeout(timer); refresh(); },
   close() { shown = false; clearTimeout(timer); pending?.abort(); },
 };
 })();
