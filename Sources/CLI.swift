@@ -283,7 +283,7 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     }
     if let d = s.drives {
         out.append("Drives")
-        for x in d.drives { out.append("  \(x.name): \(formatWritten(x.today)) today · \(formatWritten(x.total)) in total") }
+        for x in d.drives { out.append("  \(x.name): \(formatWritten(x.today)) \(d.window(at: Date())) · \(formatWritten(x.total)) in total") }
     }
     if let h = s.horizon {
         out.append("Horizon")

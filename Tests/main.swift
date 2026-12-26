@@ -198,6 +198,7 @@ do {
     check(d?.drives[0].total == 2.948e13 && d?.drives[0].since == nil && d?.drives[1].since != nil, "drives: whole life or since the first day")
     check(log("2027-01-14")?.drives[0].today == 0, "drives: yesterday is not today")
     check(d?.isStale(at: now) == false && d?.isStale(at: now.addingTimeInterval(3600)) == true, "drives: old log is marked")
+    check(d?.window(at: now, timeZone: utc) == "00:00–07:43" && d?.window(at: now.addingTimeInterval(86400), timeZone: utc) == "today", "drives: the hours counted today")
     check(parseDrives(Data("{".utf8)) == nil, "drives: broken log shows no card")
     check(formatWritten(2.948e13) == "29.5 TB" && formatWritten(7e10) == "70 GB" && formatWritten(1.25e9) == "1.2 GB" && formatWritten(3e6) == "3 MB", "drives: decimal units")
 }

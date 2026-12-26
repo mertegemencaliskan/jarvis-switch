@@ -13,6 +13,15 @@ struct DriveStatus: Equatable {
     var drives: [DriveWrites]
 
     func isStale(at now: Date) -> Bool { now.timeIntervalSince(updatedAt) > 20 * 60 }
+
+    /// The part of today that is counted: from midnight to the last measurement.
+    func window(at now: Date, timeZone: TimeZone = .current) -> String {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = timeZone
+        guard c.isDate(updatedAt, inSameDayAs: now) else { return "today" }
+        let t = c.dateComponents([.hour, .minute], from: updatedAt)
+        return String(format: "00:00–%02d:%02d", t.hour!, t.minute!)
+    }
 }
 
 func probeDrives() -> DriveStatus? {

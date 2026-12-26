@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.6
+
+- Drives show the hours behind today's number, for example `51 GB · 00:00–17:24`. The count starts again at midnight.
+
 ## 0.7.5
 
 - New: Drives. What every drive, internal and external, has written today and in total, read from WriteBrake's own log.

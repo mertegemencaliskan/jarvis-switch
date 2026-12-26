@@ -105,7 +105,7 @@ func panelSections(_ p: PanelInput) -> [PanelSection] {
                                 items: powerItems(w, s)))
     }
     if let d = s.drives {
-        out.append(PanelSection(title: "Drives", trailing: d.isStale(at: p.now) ? "Not updated" : "WriteBrake", items: d.drives.map(driveItem)))
+        out.append(PanelSection(title: "Drives", trailing: d.isStale(at: p.now) ? "Not updated" : "WriteBrake", items: d.drives.map { driveItem($0, window: d.window(at: p.now)) }))
     }
     if let l = s.learning {
         out.append(PanelSection(title: "Learning & Hygiene", trailing: l.projectsTracked > 0 ? "\(l.projectsTracked) projects" : "\(l.windowHours)h",
@@ -354,9 +354,9 @@ private func formatDate(_ at: Date) -> String {
     return f.string(from: at)
 }
 
-private func driveItem(_ d: DriveWrites) -> PanelItem {
+private func driveItem(_ d: DriveWrites, window: String) -> PanelItem {
     PanelItem(kind: .task, title: d.name, sub: formatWritten(d.total) + (d.since.map { " since " + formatDate($0) } ?? " in total"),
-              trailing: formatWritten(d.today) + " today")
+              trailing: formatWritten(d.today) + " · " + window)
 }
 
 private func horizonItems(_ h: HorizonStatus, now: Date) -> [PanelItem] {
