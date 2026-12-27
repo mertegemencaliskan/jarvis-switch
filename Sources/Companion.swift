@@ -127,6 +127,7 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
     // The web server runs this process only while viewers are requesting status.
     let power = PowerSampler(metricsDir: metrics())
     power.start()
+    let busyProbe = BusyProbe()
     var configDate = AppConfig.modificationDate()
     var previous = Snapshot()
     var readinessAt = -Double.infinity
@@ -168,6 +169,7 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
         }
         snapshot.offload = readOffloadState(resolved.pauseMarker)
         snapshot.memory = systemMemory()
+        snapshot.busy = busyProbe.look()
         snapshot.power = power.latest
         if tick - learningAt >= 15 {
             learningAt = tick

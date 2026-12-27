@@ -84,6 +84,7 @@ func demoStates() -> [Snapshot] {
     idle.liveTokensPerSecond = nil
     var resting = idle
     resting.model.weightsReleased = true
+    resting.busy = BusyProgram(name: "ffmpeg", cores: 7)
     var paused = idle
     paused.offload = OffloadState(active: true, mode: "deep", purpose: "3D render")
     var offline = idle

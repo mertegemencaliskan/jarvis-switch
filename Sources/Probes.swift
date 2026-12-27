@@ -56,6 +56,46 @@ struct ActivityStatus {
     }
 }
 
+/// The program that keeps this Mac's processor busiest, so resting never hides why the fans are on.
+struct BusyProgram: Equatable {
+    let name: String
+    let cores: Double
+    var text: String { "\(name) · \(Int(cores.rounded())) cores" }
+
+    /// Busiest name between two looks at {process: (name, seconds of processor time)}; below two cores nobody hears it.
+    static func between(_ old: [Int32: (String, Double)], _ new: [Int32: (String, Double)], seconds: Double) -> BusyProgram? {
+        var sum: [String: Double] = [:]
+        for (pid, now) in new {
+            let before = old[pid].flatMap { $0.0 == now.0 && $0.1 <= now.1 ? $0.1 : nil } ?? 0
+            sum[now.0, default: 0] += now.1 - before
+        }
+        guard seconds > 0, let top = sum.max(by: { $0.value < $1.value }), top.value / seconds >= 2 else { return nil }
+        return BusyProgram(name: top.key, cores: top.value / seconds)
+    }
+}
+
+/// Looks every five seconds at the programs of this user.
+final class BusyProbe {
+    private var last: [Int32: (String, Double)] = [:], at = Date.distantPast, result: BusyProgram?
+
+    func look() -> BusyProgram? {
+        let seconds = Date().timeIntervalSince(at)
+        guard seconds >= 5 else { return result }
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        var pids = [Int32](repeating: 0, count: 20_000), new: [Int32: (String, Double)] = [:]
+        let n = Int(proc_listallpids(&pids, Int32(pids.count * 4)))
+        for pid in pids.prefix(max(0, n)) where pid > 0 {
+            var t = proc_taskinfo(), name = [CChar](repeating: 0, count: 64)
+            guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &t, Int32(MemoryLayout<proc_taskinfo>.size)) > 0, proc_name(pid, &name, 64) > 0 else { continue }
+            new[pid] = (String(cString: name), Double(t.pti_total_user + t.pti_total_system) * Double(base.numer) / Double(base.denom) / 1e9)
+        }
+        result = seconds < 60 ? BusyProgram.between(last, new, seconds: seconds) : nil      // after sleep: start afresh
+        (last, at) = (new, Date())
+        return result
+    }
+}
+
 func probeActivity(cli: String?, env: [String: String]) -> ActivityStatus {
     var a = ActivityStatus()
     guard let cli = cli else { a.error = "openclaw CLI not found (set openclawCLI in config)"; return a }

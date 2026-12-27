@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7
+
+- New line: the program that keeps the processor busiest, with its cores, so you know why the fans are on while the assistant rests.
+
 ## 0.7.6
 
 - Drives show the hours behind today's number, for example `51 GB · 00:00–17:24`. The count starts again at midnight.

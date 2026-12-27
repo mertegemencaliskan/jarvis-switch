@@ -5,6 +5,12 @@
 
 import Foundation
 
+// MARK: - what else is busy
+let was: [Int32: (String, Double)] = [1: ("render", 100), 2: ("mail", 5), 3: ("old", 900)]
+check(BusyProgram.between(was, [1: ("render", 110), 2: ("mail", 5.1), 4: ("render", 10)], seconds: 5) == BusyProgram(name: "render", cores: 4), "busy: helpers of one name count together")
+check(BusyProgram.between(was, [1: ("render", 105), 2: ("mail", 5.1)], seconds: 5) == nil, "busy: one core is not news")
+check(BusyProgram.between(was, [3: ("render", 20)], seconds: 5)?.cores == 4, "busy: a reused process number starts at zero")
+
 // MARK: - GGUF parsing
 check(parseGGUF(path: writeTemp(makeGGUF(tensors: [.init(name: "w", dims: [UInt64.max], type: 12)]))) == nil, "reject oversized tensor")
 for (size, suffix) in [(1, "(Q4_K 100%)"), (256, "(Q4_K 94%, F32 6%)")] {

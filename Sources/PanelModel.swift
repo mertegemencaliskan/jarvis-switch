@@ -153,6 +153,7 @@ private func activityItems(_ p: PanelInput) -> [PanelItem] {
                     ? PanelItem(kind: .row, icon: "checkmark.circle.fill", title: "Nothing running", tint: .green)
                     : PanelItem(kind: .row, icon: "ellipsis.circle", title: "Checking scheduled jobs"))
     }
+    if let b = s.busy { rows.append(PanelItem(kind: .row, icon: "cpu", title: "Busiest program", trailing: b.text, tint: .orange)) }
     for job in s.activity.waiting { rows.append(PanelItem(kind: .row, icon: "hourglass", title: job.name, trailing: "Waiting")) }
     if let next = s.activity.next, let at = next.nextRun {
         let delta = at.timeIntervalSince(p.now)

@@ -4,6 +4,7 @@ import SwiftUI
 struct Snapshot {
     var gateway = GatewayStatus()
     var activity = ActivityStatus()
+    var busy: BusyProgram?
     var model = ModelStatus()
     var offload = OffloadState()
     var sessions: [SessionInfo] = []
@@ -128,6 +129,7 @@ final class Store: ObservableObject {
     var openSettings: () -> Void = {}
 
     private var timer: Timer?
+    private let busyProbe = BusyProbe()
     private var fastProbing = false
     private var slowProbing = false
     private var lastJobs = Date.distantPast
@@ -253,6 +255,7 @@ final class Store: ObservableObject {
             s.model = probeModel(baseURL: active.baseURL, configuredModel: active.alias)
             s.offload = readOffloadState(cfg.pauseMarker)
             s.memory = systemMemory()
+            s.busy = self.busyProbe.look()
             s.updatedAt = Date()
             s.liveTokensPerSecond = liveSpeed(previous: previous, current: s)
             CompanionModelSample.publish(s)
