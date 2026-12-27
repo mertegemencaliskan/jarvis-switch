@@ -29,12 +29,13 @@ struct AppConfig: Codable, Equatable {
     var modelBaseURL: String?
     var dashboardCommand: [String]?
     var screenCommand: [String]?
+    var switches: SwitchConfig?
     var offload: OffloadConfig?
 
     enum CodingKeys: String, CodingKey {
         case schema = "$schema"
         case name, refreshSeconds, menuBarText, checkForUpdates, gatewayURL, openclawCLI, openclawConfig,
-             metricsDir, modelBaseURL, dashboardCommand, screenCommand, offload
+             metricsDir, modelBaseURL, dashboardCommand, screenCommand, offload, switches
     }
 
     static let path = expandPath("~/.config/jarvis-switch/config.json")
@@ -191,5 +192,83 @@ enum ShellWords {
             if a.rangeOfCharacter(from: CharacterSet(charactersIn: " \t\"'\\$`")) == nil { return a }
             return "\"" + a.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }.joined(separator: " ")
+    }
+}
+
+struct SwitchConfig: Codable, Equatable {
+    let title: String
+    let status: [String]
+    let `set`: [String]
+}
+
+struct SwitchState: Codable, Equatable {
+    let id: String
+    let title: String
+    let on: Bool
+    var note: String?
+    var confirmation: String { "Turn off \(title)?" }
+}
+
+// Both renderers use the last completed status read. A command never holds the sample lock.
+final class SwitchMonitor {
+    private let queue = DispatchQueue(label: "switch.commands", qos: .utility)
+    private let lock = NSLock()
+    private var config: SwitchConfig?
+    private var next = Date.distantPast
+    private var rows: [SwitchState] = []
+    private var problem: String?
+    private var busy: String?
+
+    func sample(_ settings: SwitchConfig?, force: Bool = false) -> PanelSection? {
+        lock.lock(); defer { lock.unlock() }
+        if settings != config {
+            config = settings
+            rows = []
+            problem = nil
+            next = .distantPast
+        }
+        guard let settings, !settings.status.isEmpty, !settings.set.isEmpty else { return nil }
+        if busy == nil && (force || Date() >= next) {
+            next = .distantFuture
+            queue.async { self.read(settings) }
+        }
+        var items = rows.map { PanelItem(kind: .toggle, title: $0.confirmation, control: $0, working: busy == $0.id) }
+        if let problem { items.append(PanelItem(kind: .row, icon: "exclamationmark.circle.fill", title: problem, tint: .red)) }
+        return items.isEmpty ? nil : PanelSection(title: settings.title, items: items)
+    }
+
+    func change(_ row: SwitchState, done: @escaping () -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        guard let config, busy == nil, rows.contains(row) else { return }
+        busy = row.id
+        problem = nil
+        queue.async {
+            let command = config.set.map(expandPath) + [row.id, row.on ? "off" : "on"]
+            let result = runCommand(command, timeout: 22)
+            self.read(config, action: result)
+            DispatchQueue.main.async { done() }
+        }
+    }
+
+    private func read(_ settings: SwitchConfig, action: RunCommandResult? = nil) {
+        struct Reply: Decodable { let switches: [SwitchState] }
+        let result = runCommand(settings.status.map(expandPath), timeout: 3)
+        let values = try? JSONDecoder().decode(Reply.self, from: Data(result.stdout.utf8)).switches
+        func error(_ result: RunCommandResult, _ fallback: String) -> String {
+            let message = lastJSONObject(result.output)?["error"] as? String
+            return message?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(200)) } ?? fallback
+        }
+        lock.lock(); defer { lock.unlock() }
+        if action != nil { busy = nil }
+        guard config == settings else { return }
+        next = Date().addingTimeInterval(10)
+        if result.code == 0, let values {
+            rows = values
+            problem = nil
+        } else {
+            rows = []
+            problem = error(result, "Switch status unavailable.")
+        }
+        if let action, action.code != 0 { problem = error(action, "Switch command failed.") }
     }
 }

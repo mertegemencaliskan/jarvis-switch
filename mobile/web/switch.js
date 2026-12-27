@@ -9,7 +9,31 @@ const badges = (item) => (item.badges ?? []).map((label) => element("span", "bad
 const percent = (value) => (100 * Math.min(1, Math.max(0, value ?? 0))).toFixed(2) + "%";
 const parts = (item, draw) => (item.parts ?? []).map(draw);
 
+const changing = new Set(), errors = new Map();
+function toggle(item) {
+  const { id, title, on, note } = item.control;
+  const busy = changing.has(id) || !!item.working;
+  const button = element("button", "toggle", element("span", "track"));
+  button.setAttribute("role", "switch");
+  button.setAttribute("aria-label", title);
+  button.setAttribute("aria-checked", on);
+  button.setAttribute("aria-busy", busy);
+  button.disabled = busy;
+  button.onclick = async () => {
+    if (changing.has(id) || busy || (on && !confirm(item.title))) return;
+    errors.delete(id);
+    changing.add(id);
+    render(last);
+    try { await ask("/api/switch", { id, state: on ? "off" : "on" }); }
+    catch (error) { errors.set(id, error.message); }
+    finally { changing.delete(id); render(last); }
+  };
+  return element("div", "task", element("div", "grow", element("span", "", title),
+    element("span", errors.has(id) ? "alert" : "muted", errors.get(id) ?? note)), button);
+}
+
 const kinds = {
+  toggle: (i) => toggle(i),
   row: (i) => element("div", "row", icon(i.icon, i.tint), element("span", "grow", i.title),
     i.trailing && tinted(element("span", "tail", i.trailing), i.trailingTint)),
   note: (i) => element("p", "note", i.title),
@@ -35,7 +59,7 @@ const kinds = {
   pair: (i) => element("div", "pair", element("span", "muted", i.title), element("span", "", i.trailing)),
   task: (i) => element("div", "task", element("div", "grow", element("span", "", i.title), element("span", "muted", i.sub)),
     tinted(element("span", "tail", i.trailing), i.trailingTint)),
-  fold: (i) => element("details", "", element("summary", "", i.title, i.trailing && element("span", "alert", i.trailing)),
+  fold: (i) => element("details", "fold", element("summary", "", i.title, i.trailing && element("span", "alert", i.trailing)),
     element("div", "rows", ...draw(i.items))),
   group: (i) => element("div", "group", ...draw(i.items)),
   rule: () => element("hr", ""),
@@ -60,8 +84,15 @@ function render(sample) {
   if (last && last.version !== sample.version) { location.reload(); return; }   // a new version was installed
   last = sample;
   header(sample.header);
+  // Sections and rows can move between samples. Preserve disclosure by section, not position.
+  const opened = new Set([...$("sections").children].filter((s) => s.querySelector(".fold")?.open)
+    .map((s) => s.firstElementChild.childNodes[0]?.data));
   show("sections", ...sample.sections.map((s) => element("section", "",
     element("h2", "", s.title, s.trailing && element("span", "", s.trailing)), element("div", "card rows", ...draw(s.items)))));
+  for (const section of $("sections").children) {
+    const fold = section.querySelector(".fold");
+    if (fold) fold.open = opened.has(section.firstElementChild.childNodes[0]?.data);
+  }
   show("freshness", "Live · " + sample.version);
 }
 

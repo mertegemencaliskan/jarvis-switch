@@ -5,7 +5,10 @@ import Foundation
 func probeOnce(_ r: Resolved, sampleSpeed: Bool = true) -> Snapshot {
     var s = Snapshot()
     s.gateway = probeGateway(r.gatewayURL, withReadiness: true)
-    s.activity = s.gateway.live ? probeActivity(cli: r.cli, env: r.cliEnv) : ActivityStatus()
+    if s.gateway.live {
+        s.activity = defaultCronDBPath(openclawConfig: r.openclawConfigPath).flatMap(readSchedule)?.activity
+            ?? probeActivity(cli: r.cli, env: r.cliEnv)
+    }
     if s.gateway.live, let path = sessionStorePath(cli: r.cli, env: r.cliEnv) { s.sessions = readSessions(path) ?? [] }
     let active = activeModel(s.sessions, r)
     s.active = active
@@ -17,7 +20,7 @@ func probeOnce(_ r: Resolved, sampleSpeed: Bool = true) -> Snapshot {
     s.horizon = probeHorizon(metricsDir: r.metricsDir)
     s.drives = probeDrives()
     s.updatedAt = Date()
-    if sampleSpeed && s.model.requests.contains(where: { $0.phase == "decode" }) {
+    if sampleSpeed && s.model.requests.contains(where: { $0.phase == "decode" || $0.phase == "decoding" }) {
         Thread.sleep(forTimeInterval: 1)
         var next = s
         next.model = probeModel(baseURL: active.baseURL, configuredModel: active.alias)
@@ -203,7 +206,7 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     for jb in s.activity.running { out.append("  Running: \(jb.name) (\(formatDuration(Date().timeIntervalSince(jb.runningSince!))))") }
     if s.activity.known && s.activity.running.isEmpty { out.append("  Nothing running") }
     for job in s.activity.waiting { out.append("  Waiting: \(job.name)") }
-    if let nx = s.activity.next, let at = nx.nextRun { out.append("  Next: \(nx.name) at \(formatClock(at))") }
+    if let nx = s.activity.next, let at = nx.nextRun { out.append("  Next: \(nx.name) at \(formatDay(at, now: s.updatedAt))") }
     if !s.activity.failed.isEmpty { out.append("  Last run failed: \(s.activity.failed.map(\.name).joined(separator: ", "))") }
     if let e = s.activity.error { out.append("  Jobs: \(e)") }
     if let c = contextNow(s, lastLive: [:]) {
@@ -243,7 +246,7 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
         out.append("  \(m.modelID.map { "\($0) · " } ?? "")\(m.runtime)")
     }
     if let mem = s.memory {
-        var line = "Memory: \(formatBytes(mem.free)) free of \(formatBytes(mem.total))"
+        var line = "Memory: \(formatBytes(mem.free)) available of \(formatBytes(mem.total))"
         if let j = m.processFootprint ?? m.memoryInUse { line += " · \(name) \(formatBytes(min(j, mem.used))) · other \(formatBytes(max(0, mem.used - min(j, mem.used))))" }
         out.append(line)
     }
@@ -283,7 +286,7 @@ func statusText(name: String, kind: Kind, _ s: Snapshot, offloadConfigured: Bool
     }
     if let d = s.drives {
         out.append("Drives")
-        for x in d.drives { out.append("  \(x.name): \(formatWritten(x.today)) \(d.window(at: Date())) · \(formatWritten(x.total)) in total") }
+        for x in d.drives { out.append("  \(x.name): \(formatWritten(x.today)) \(d.window(at: Date())) · \(x.totalText)") }
     }
     if let h = s.horizon {
         out.append("Horizon")

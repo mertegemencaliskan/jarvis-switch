@@ -288,3 +288,54 @@ test("switch page backs off when Mac is unreachable and retries immediately on o
   assert.ok(delays[0] >= 2000 && delays[3] >= 15000, `expected exponential backoff up to 15s, got ${JSON.stringify(delays)}`);
   assert.ok(listeners.has("online"), "switch page should listen for online event to reconnect immediately");
 });
+
+test("switches wait for status, confirm only off, and schedule stays open when rows move", async () => {
+  const control = { id: "lamp", title: "Lamp", on: true };
+  const items = [{ kind: "fold", title: "4 more", items: [] }];
+  const sample = { header: { icon: "cpu" }, sections: [
+    { title: "Devices", items: [{ kind: "toggle", title: "Turn off Lamp?", control }] },
+    { title: "Schedule", items },
+  ] };
+  const prompts = [], posts = [];
+  let finish;
+  const env = loadScripts(["app.js", "switch.js"], {
+    confirm: (text) => prompts.push(text) > 1,
+    fetch: async (url, options) => {
+      if (url === "/api/status") return { ok: true, json: async () => sample };
+      posts.push([url, JSON.parse(options.body)]);
+      return new Promise((resolve) => { finish = resolve; });
+    },
+  });
+  const page = env.eval("pages.switch"), sections = env.byId.get("sections");
+  const tick = async () => { page.open(); await new Promise((r) => setImmediate(r)); };
+  await tick();
+  const button = sections.querySelector(".toggle");
+  assert.equal(button.getAttribute("role"), "switch");
+  await button.onclick();
+  assert.equal(posts.length, 0);
+  const changing = button.onclick();
+  sections.querySelector(".fold").open = true;
+  items.unshift({ kind: "task", title: "Busy" });
+  items[1].title = "3 more";
+  await tick();
+  assert.equal(sections.querySelector(".fold").open, true);
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-checked"), "true");
+  await button.onclick();
+  assert.deepEqual(posts, [["/api/switch", { id: "lamp", state: "off" }]]);
+  finish({ ok: false, json: async () => ({ error: "Try later" }) });
+  await changing;
+  assert.match(sections.textContent, /Try later/);
+  assert.equal(button.disabled, false);
+  control.on = false;
+  await tick();
+  const enabling = button.onclick();
+  assert.deepEqual(prompts, ["Turn off Lamp?", "Turn off Lamp?"]);
+  assert.equal(posts[1][1].state, "on");
+  finish({ ok: true, json: async () => ({}) });
+  await enabling;
+  assert.equal(button.getAttribute("aria-checked"), "false");
+  control.on = true;
+  await tick();
+  assert.equal(button.getAttribute("aria-checked"), "true");
+});

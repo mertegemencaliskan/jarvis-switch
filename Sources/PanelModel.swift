@@ -5,7 +5,7 @@ import Foundation
 // New drawing kind: add it to PanelKind, PanelItemView and `kinds` in app.js; scripts/test.sh checks all three.
 
 enum PanelKind: String, Codable, CaseIterable {
-    case row, note, line, figure, heading, bar, legend, foot, scale, tiles, pair, task, fold, group, rule
+    case row, note, line, figure, heading, bar, legend, foot, scale, tiles, pair, task, toggle, fold, group, rule
 }
 
 enum PanelTint: String, Codable, CaseIterable {
@@ -43,6 +43,8 @@ struct PanelItem: Codable, Equatable {
     var tiles: [PanelTile]? = nil
     var items: [PanelItem]? = nil       // group and fold
     var help: String? = nil
+    var control: SwitchState?
+    var working: Bool?
 }
 
 struct PanelSection: Codable, Equatable {
@@ -77,6 +79,7 @@ struct PanelInput {
     var gatewayURL: String?     // nil on the phone: addresses stay on the Mac
     var busy: String?
     var now = Date()
+    var switches: PanelSection?
 }
 
 func panelHeader(_ p: PanelInput) -> PanelHeader {
@@ -96,6 +99,7 @@ func panelHeader(_ p: PanelInput) -> PanelHeader {
 func panelSections(_ p: PanelInput) -> [PanelSection] {
     let s = p.snap
     var out = [PanelSection(title: "Activity", items: activityItems(p))]
+    if let switches = p.switches { out.append(switches) }
     if let c = p.context, s.gateway.live || c.live {
         out.append(PanelSection(title: "Context", trailing: p.contextLabel ?? c.label, items: contextItems(c)))
     }
@@ -104,14 +108,15 @@ func panelSections(_ p: PanelInput) -> [PanelSection] {
         out.append(PanelSection(title: "Power", trailing: w.externalConnected ? (w.isCharging ? "Charging" : "Plugged in") : "On battery",
                                 items: powerItems(w, s)))
     }
-    if let d = s.drives {
-        out.append(PanelSection(title: "Drives", trailing: d.isStale(at: p.now) ? "Not updated" : "WriteBrake", items: d.drives.map { driveItem($0, window: d.window(at: p.now)) }))
+    if let d = s.drives, !d.isStale(at: p.now), Calendar.current.isDate(d.updatedAt, inSameDayAs: p.now) {
+        out.append(PanelSection(title: "Drives", trailing: "WriteBrake", items: d.drives.map { driveItem($0, window: d.window(at: p.now)) }))
     }
+    let horizon = s.horizon.flatMap { $0.isStale(at: p.now) ? nil : $0 }
     if let l = s.learning {
         out.append(PanelSection(title: "Learning & Hygiene", trailing: l.projectsTracked > 0 ? "\(l.projectsTracked) projects" : "\(l.windowHours)h",
-                                items: learningItems(l, s.horizon?.measures ?? [])))
+                                items: learningItems(l, horizon?.measures ?? [])))
     }
-    if let h = s.horizon, !h.tasks.isEmpty {
+    if let h = horizon, !h.tasks.isEmpty {
         out.append(PanelSection(title: "Horizon", trailing: "\(h.tasks.filter { $0.state == "done" }.count) of \(h.tasks.count) done",
                                 items: horizonItems(h, now: p.now)))
     }
@@ -149,7 +154,7 @@ private func activityItems(_ p: PanelInput) -> [PanelItem] {
         rows.append(PanelItem(kind: .row, icon: "waveform", title: "Model is generating", trailing: n == 1 ? "1 request" : "\(n) requests", tint: .blue))
     }
     if rows.isEmpty {
-        rows.append(s.activity.known || s.activity.error != nil
+        rows.append(s.activity.known
                     ? PanelItem(kind: .row, icon: "checkmark.circle.fill", title: "Nothing running", tint: .green)
                     : PanelItem(kind: .row, icon: "ellipsis.circle", title: "Checking scheduled jobs"))
     }
@@ -158,7 +163,7 @@ private func activityItems(_ p: PanelInput) -> [PanelItem] {
     if let next = s.activity.next, let at = next.nextRun {
         let delta = at.timeIntervalSince(p.now)
         rows.append(PanelItem(kind: .row, icon: "clock", title: next.name,
-                              trailing: delta < 60 ? "now" : delta < 10_800 ? "in \(formatDuration(delta))" : formatClock(at)))
+                              trailing: delta < 60 ? "now" : delta < 10_800 ? "in \(formatDuration(delta))" : formatDay(at, now: p.now)))
     }
     for job in s.activity.failed {
         rows.append(PanelItem(kind: .row, icon: "exclamationmark.triangle.fill", title: job.name, trailing: "last run failed",
@@ -232,12 +237,12 @@ private func memoryItems(_ p: PanelInput) -> [PanelItem] {
     guard let mem = p.snap.memory, mem.total > 0 else { return [] }
     let m = p.snap.model
     let own = min(m.processFootprint ?? m.memoryInUse ?? 0, mem.used), other = max(0, mem.used - own)
-    var top = PanelItem(kind: .line, title: "Memory", trailing: "\(formatBytes(mem.free)) free of \(formatBytes(mem.total))")
+    var top = PanelItem(kind: .line, title: "Memory", trailing: "\(formatBytes(mem.free)) available of \(formatBytes(mem.total))")
     if let q = m.memoryPressure, !["normal", "nominal"].contains(q.lowercased()) {
         top.pill = PanelPart(label: pressureLabel(q), tint: ["critical", "urgent"].contains(q.lowercased()) ? .red
                              : ["warning", "warn"].contains(q.lowercased()) ? .orange : .muted)
     }
-    var legend = [PanelPart(label: "Other \(formatBytes(other))", tint: .other), PanelPart(label: "Free \(formatBytes(mem.free))", tint: .free)]
+    var legend = [PanelPart(label: "Other \(formatBytes(other))", tint: .other), PanelPart(label: "Available \(formatBytes(mem.free))", tint: .free)]
     if own > 0 { legend.insert(PanelPart(label: "\(p.name) \(formatBytes(own))", tint: .blue), at: 0) }
     return [PanelItem(kind: .group, items: [
         top, PanelItem(kind: .bar, parts: [PanelPart(label: "", tint: .blue, value: own / mem.total), PanelPart(label: "", tint: .other, value: other / mem.total)]),
@@ -304,7 +309,7 @@ private func efficiencyItem(_ e: PowerEfficiency, _ p: PowerStatus, _ m: ModelSt
     var summary = e.zoneDetail
     if e.live, let wh = e.whPer1kTokens, let tpw = e.tokensPerWatt {
         summary = String(format: "%.2f Wh/1k · %.2f tok/W", wh, tpw)
-    } else if m.activeRequests > 0 {
+    } else if m.requests.contains(where: { $0.phase.hasPrefix("prefill") }) {
         let reading = m.prefillTokensPerSecond.flatMap { $0 > 1 ? " · \(Int($0.rounded())) tok/s" : nil } ?? ""
         summary = "Prefilling\(reading) · \(fmtW(e.systemWatts))"
     } else if let preset {
@@ -318,7 +323,7 @@ private func efficiencyItem(_ e: PowerEfficiency, _ p: PowerStatus, _ m: ModelSt
         gauge,
         PanelItem(kind: .scale, parts: [
             PanelPart(label: "Eco <55 W", tint: .subtle), PanelPart(label: "Cruise 55–74 W", tint: e.zone == "Cruise" ? .teal : .muted),
-            PanelPart(label: e.live && preset != nil ? preset! + (burst ? " · Burst" : "") : "\(p.adapterMaxWatts ?? 96) W max", tint: .subtle),
+            PanelPart(label: e.live && preset != nil ? preset! + (burst ? " · Burst" : "") : "\(Int(ceiling)) W", tint: .subtle),
         ]),
     ], help: "Live whole-Mac wattage and token energy efficiency (Wh per 1,000 tokens). The shaded band marks the 55–74 W long-haul cruise window.")
 }
@@ -348,15 +353,15 @@ private func learningItems(_ l: LearningStatus, _ measures: [HorizonMeasure]) ->
     return out
 }
 
-private func formatDate(_ at: Date) -> String {
+func formatDate(_ at: Date) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "d MMM"
+    f.dateFormat = "d MMM yyyy"
     return f.string(from: at)
 }
 
 private func driveItem(_ d: DriveWrites, window: String) -> PanelItem {
-    PanelItem(kind: .task, title: d.name, sub: formatWritten(d.total) + (d.since.map { " since " + formatDate($0) } ?? " in total"),
+    PanelItem(kind: .task, title: d.name, sub: d.totalText,
               trailing: formatWritten(d.today) + " · " + window)
 }
 
@@ -386,12 +391,6 @@ struct ScheduleRow: Equatable {
     var waiting = false
     var failed = false
 
-    /// Runs on an interval or in many hours of the day: folded away, so the list shows the day's real tasks.
-    var background: Bool {
-        let hours = (expression ?? "").split(separator: " ").suffix(4).first
-        return kind == "every" || (kind == "cron" && hours?.hasPrefix("*") == true)
-    }
-
     var recurrence: String {
         if kind == "at" { return "One time" }
         if kind == "every", let every = everyMs, every > 0 { return "Every " + formatDuration(Double(every) / 1000).replacingOccurrences(of: " h 0 min", with: " h") }
@@ -405,7 +404,7 @@ struct ScheduleRow: Equatable {
             if f[1].hasPrefix("*/"), let n = Int(f[1].dropFirst(2)) { return "Every \(n) hours · minute " + min + zone }
         }
         let hours = f[1].split(separator: ",").map { Int($0) }, days = f[4].split(separator: ",").map { Int($0) }
-        guard !hours.contains(where: { $0 == nil || $0! > 23 }), f[4] == "*" || !days.contains(where: { $0 == nil || $0! > 7 }) else {
+        guard !hours.contains(where: { $0 == nil || $0! > 23 }), f[4] == "*" || !days.contains(where: { $0 == nil || $0! < 0 || $0! > 7 }) else {
             return "Cron · " + expression + zone
         }
         let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -422,23 +421,33 @@ private func scheduleItems(_ rows: [ScheduleRow], live: Bool, now: Date) -> [Pan
         return a == b ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending : a < b
     }
     func item(_ r: ScheduleRow) -> PanelItem {
-        let state = live && r.running ? "Running" : live && r.waiting ? "Waiting" : r.enabled ? r.next.map(formatDay) ?? "—" : "Paused"
-        return PanelItem(kind: .task, title: r.name, sub: r.recurrence, trailing: state, trailingTint: live && r.running ? .blue : nil)
+        let state = live && r.running ? "Running" : live && r.waiting ? "Waiting" : r.enabled ? r.next.map { formatDay($0, now: now) } ?? "—" : "Paused"
+        return PanelItem(kind: .task, title: r.name, sub: r.recurrence + (r.failed ? " · Last run failed" : ""), trailing: state, trailingTint: live && r.running ? .blue : r.failed ? .orange : nil)
     }
-    let quiet = ordered.filter { $0.enabled && $0.background }
-    var out = ordered.filter { !($0.enabled && $0.background) }.map(item)
-    if !quiet.isEmpty {
-        let failed = quiet.filter(\.failed).count
-        out.append(PanelItem(kind: .fold, title: quiet.count == 1 ? "1 background check" : "\(quiet.count) background checks", trailing: failed > 0 ? "\(failed) failed" : nil, items: quiet.map(item)))
+    var out: [PanelItem] = [], more: [PanelItem] = []
+    var remaining = 3
+    for row in ordered {
+        if row.running || row.waiting || row.failed {
+            out.append(item(row))
+        } else if remaining > 0 && row.enabled && row.next != nil {
+            out.append(item(row))
+            remaining -= 1
+        } else {
+            more.append(item(row))
+        }
     }
+    if !more.isEmpty { out.append(PanelItem(kind: .fold, title: "\(more.count) more", items: more)) }
     return out
 }
 
 /// "21:00" today, else "25 Dec · 21:00".
-private func formatDay(_ at: Date) -> String {
+func formatDay(_ at: Date, now: Date, timeZone: TimeZone = .current) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = Calendar.current.isDateInToday(at) ? "HH:mm" : "d MMM · HH:mm"
+    f.timeZone = timeZone
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    f.dateFormat = calendar.isDate(at, inSameDayAs: now) ? "HH:mm" : "d MMM · HH:mm"
     return f.string(from: at)
 }
 

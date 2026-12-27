@@ -4,6 +4,9 @@
 // where Swift Testing's macro plugin and XCTest are not importable via swiftc.
 
 import Foundation
+import SQLite3
+
+let repoSlug = "test", appVersion = "test"
 
 // MARK: - what else is busy
 let was: [Int32: (String, Double)] = [1: ("render", 100), 2: ("mail", 5), 3: ("old", 900)]
@@ -12,6 +15,9 @@ check(BusyProgram.between(was, [1: ("render", 105), 2: ("mail", 5.1)], seconds: 
 check(BusyProgram.between(was, [3: ("render", 20)], seconds: 5)?.cores == 4, "busy: a reused process number starts at zero")
 
 // MARK: - GGUF parsing
+let blockBytes: [UInt32: UInt64] = [3:20, 7:24, 11:110, 12:144, 13:176, 14:210, 15:292, 17:74, 18:98, 19:50,
+                                   21:110, 22:82, 23:136, 24:1, 25:2, 26:4, 27:8, 28:8, 29:56, 34:54, 40:36]
+check(blockBytes.allSatisfy { GGUFType.info($0.key)?.blockBytes == $0.value }, "GGML block sizes include scales and offsets")
 check(parseGGUF(path: writeTemp(makeGGUF(tensors: [.init(name: "w", dims: [UInt64.max], type: 12)]))) == nil, "reject oversized tensor")
 for (size, suffix) in [(1, "(Q4_K 100%)"), (256, "(Q4_K 94%, F32 6%)")] {
     let stats = parseGGUF(path: writeTemp(makeGGUF(tensors: [
@@ -27,7 +33,7 @@ do {
     check(stats != nil, "GGUF uniform Q4_K parses")
     check(stats?.version == 3 && stats?.tensorCount == 2, "GGUF uniform Q4_K header counts")
     check(stats?.totalElements == 4096 * 4096 + 256 * 4096, "GGUF uniform Q4_K element count")
-    check(stats.map { approx($0.averageBits, Double(148 * 8) / 256) } ?? false, "GGUF uniform Q4_K bpw")
+    check(stats.map { approx($0.averageBits, 4.5) } ?? false, "GGUF uniform Q4_K bpw")
     check(stats?.breakdown.first?.name == "Q4_K", "GGUF uniform Q4_K breakdown")
 }
 
@@ -37,7 +43,7 @@ do {
         .init(name: "blk.0.weight", dims: [256, 1000], type: 12),
         .init(name: "blk.1.attn.weight", dims: [256, 500], type: 14),
         .init(name: "embed_tokens.weight", dims: [256, 250], type: 30)])))
-    let expected = (Double(256_000) * 148.0 * 8 / 256 + Double(128_000) * 208.0 * 8 / 256
+    let expected = (Double(256_000) * 4.5 + Double(128_000) * 6.5625
                     + Double(64_000) * 16.0) / Double(448_000)
     check(stats.map { approx($0.averageBits, expected) } ?? false, "GGUF mixed UD-Q4_K_XL bpw")
     check(stats?.breakdown.map(\.name) == ["Q4_K", "Q6_K", "BF16"], "GGUF mixed breakdown order")
@@ -69,7 +75,7 @@ do {
     let stats = parseGGUF(path: writeTemp(makeGGUF(version: 2, tensors: [
         .init(name: "w", dims: [32, 32], type: 34)]))) // TQ1_0
     check(stats?.version == 2, "GGUF v2 parses")
-    check(stats.map { approx($0.averageBits, Double(34 * 8) / 256) } ?? false, "GGUF v2 TQ1_0 bpw")
+    check(stats.map { approx($0.averageBits, Double(54 * 8) / 256) } ?? false, "GGUF v2 TQ1_0 bpw")
 }
 
 check(parseGGUF(path: writeTemp(Data("NOPE".utf8))) == nil, "GGUF rejects bad magic")
@@ -93,7 +99,7 @@ do {
     write(makeGGUF(tensors: [.init(name: "v", dims: [256, 1000], type: 30)]), dir + "/mmproj-BF16.gguf")
     var m = ModelStatus()
     fillWeightsFromDir(&m, dir)
-    check(m.weightsBits.map { approx($0, Double(148 * 8) / 256) } ?? false, "fillWeightsFromDir GGUF bpw (mmproj excluded)")
+    check(m.weightsBits.map { approx($0, 4.5) } ?? false, "fillWeightsFromDir GGUF bpw (mmproj excluded)")
     check(m.weightFormat == "UD-Q4_K_XL (GGUF)", "fillWeightsFromDir GGUF format")
     check(m.weightsLabel?.contains("UD-Q4_K_XL") == true, "fillWeightsFromDir GGUF label")
     check(!(m.weightsLabel ?? "").contains("unquantized"), "fillWeightsFromDir never says unquantized for GGUF")
@@ -139,7 +145,7 @@ check(Quality.bits(fromLabel: "safetensors") == nil, "bits unknown is nil, not 1
 
 do {
     var m = ModelStatus()
-    m.weightFormat = "UD-Q4_K_XL (GGUF)"; m.weightsBits = 4.625
+    m.weightFormat = "UD-Q4_K_XL (GGUF)"; m.weightsBits = 4.5
     check(m.weightBadge == "UD-Q4_K_XL (GGUF)", "weightBadge for GGUF format")
     check(m.weightQuality != nil, "weightQuality for GGUF format")
 }
@@ -236,11 +242,11 @@ do {
     log("run_metrics", Array(repeating: round, count: 7).flatMap { $0 } + ["{", "null", #"{"end_ms":\#(end)}"#, #"{"end_ms":1}"#])
     log("eval_history", [#"{"mode":"full","passed":10,"total":11}"#] + Array(repeating: #"{"mode":"fast"}"#, count: 65)
         + [#"{"mode":"full","note":" Reverted after review","passed":3,"total":10}"#, #"{"mode":"full"}"#, "{"])
-    log("cleanup_receipts", ["{", #"{"date":"2026-01-15"}"#])
+    log("cleanup_receipts", Array(repeating: #"{"date":"2026-01-15"}"#, count: 501))
     let l = probeLearning(metricsDir: root.path)
     check(l?.evalPassed == 10 && l?.evalTotal == 11, "learning: last full benchmark that was kept")
     check(l?.totalRuns == 8 && l?.failedRuns == 7 && l?.cleanPercent == 13, "learning: only real, complete runs count")
-    check(l?.lastCleanupCount == 1, "learning: cleanup receipts")
+    check(l?.lastCleanupCount == 501, "learning: cleanup receipts")
     try? FileManager.default.removeItem(at: root)
 }
 
@@ -257,6 +263,79 @@ do {
     sampler.refreshMode(at: t0.addingTimeInterval(16))
     sampler.flushForTests()
     check(spawns == 2, "power mode: refreshes again after 15 seconds (got \(spawns))")
+}
+
+do {
+    let now = Date(timeIntervalSince1970: 86400 - 60)
+    let next = now.addingTimeInterval(120)
+    check(formatDay(next, now: now, timeZone: TimeZone(secondsFromGMT: 0)!) == "2 Jan · 00:01" &&
+          formatDay(next, now: now, timeZone: TimeZone(secondsFromGMT: 10800)!) == "03:01", "next uses the sample day and local zone")
+    var snap = Snapshot()
+    snap.gateway.live = true
+    snap.schedule = (1...5).map { ScheduleRow(name: "task\($0)", enabled: true, kind: "every", next: next.addingTimeInterval(Double($0))) }
+    snap.schedule! += [ScheduleRow(name: "late", enabled: true, kind: "every", failed: true),
+                       ScheduleRow(name: "busy", enabled: true, kind: "cron", running: true),
+                       ScheduleRow(name: "queue", enabled: true, kind: "at", waiting: true),
+                       ScheduleRow(name: "paused", enabled: false, kind: "cron")]
+    snap.learning = LearningStatus()
+    snap.horizon = HorizonStatus(updatedAtMs: 1, tasks: [HorizonTask(title: "Old", percent: 100, state: "done")],
+                                 measures: [HorizonMeasure(title: "Old", baseline: 1, now: 2, unit: "%", higherIsBetter: true)])
+    snap.drives = DriveStatus(updatedAt: now.addingTimeInterval(-1300), drives: [])
+    let sections = panelSections(PanelInput(snap: snap, name: "", now: now))
+    let rows = sections.last!.items
+    check(sections.last?.trailing == "8 active" && rows.dropLast().compactMap(\.title) == ["task1","task2","task3","busy","late","queue"], "attention and next three stay visible")
+    check(rows.last?.title == "3 more" && rows.last?.items?.compactMap(\.title) == ["task4","task5","paused"], "one fold includes paused jobs")
+    check(!sections.contains { ["Horizon","Drives"].contains($0.title) || $0.items.contains { $0.title == "Old" } }, "expired cards and comparisons disappear")
+
+    let root = tempDir(), path = root + "/state.sqlite"
+    let key = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("cron/jobs.json").path
+    var db: OpaquePointer?
+    sqlite3_open(path, &db)
+    let sql = """
+        CREATE TABLE cron_jobs(store_key, job_id, name, enabled, job_json, state_json);
+        CREATE TABLE cron_run_receipts(store_key, job_id, status, started_at_ms, finished_at_ms);
+        INSERT INTO cron_jobs VALUES
+        ('\(key)',1,'fixed',1,'{}','{"lastRunAtMs":10,"lastRunStatus":"error","nextRunAtMs":90}'),
+        ('\(key)',2,'once',1,'{"schedule":{"kind":"at"}}','{"lastRunAtMs":10,"nextRunAtMs":10}'),
+        ('\(key)',3,'busy',1,'{}','{"admissionDeferred":{}}');
+        INSERT INTO cron_run_receipts VALUES ('\(key)',1,'ok',20,30), ('\(key)',3,'running',40,NULL);
+        """
+    check(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "schedule fixture")
+    sqlite3_close(db)
+    let saved = readSchedule(path)
+    check(saved?.rows.count == 2 && saved?.activity.failed.isEmpty == true && saved?.activity.next?.name == "fixed", "new success supersedes failure and finished one-off retires")
+    check(saved?.activity.running.first?.name == "busy" && saved?.activity.waiting.isEmpty == true, "running receipt supersedes waiting")
+
+    var model = ModelStatus()
+    fillSplash(&model, ["scheduler": ["prefilling": 1, "decoding": 1, "queued": 4]], root: "")
+    check(model.activeRequests == 2, "count active lanes without the queue")
+    snap.model.requests = [LiveRequest(id: 1, phase: "decode", promptTokens: 10, promptProcessed: 10, generatedTokens: 10)]
+    snap.liveTokensPerSecond = 42
+    check(liveSpeed(previous: snap, current: snap) == nil, "stalled requests do not replay old speed")
+    check(DriveWrites(name: "Backup", today: 0, total: 2e9, since: now).totalText.contains("since"), "tracked drive has start date")
+    let monitor = SwitchMonitor()
+    let raw = #"{"switches":[{"id":"desk","title":"Desk","on":true,"note":"Ready"}]}"#
+    let settings = SwitchConfig(title: "Devices", status: ["/bin/echo", raw], set: ["/bin/sh","-c","echo '{\"error\":\"Try later\"}'; exit 1"])
+    let decoded = try! JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(AppConfig(switches: settings)))
+    check(decoded.switches == settings, "settings preserve both switch commands")
+    _ = monitor.sample(settings)
+    func waitForRows() -> [PanelItem] {
+        for _ in 0..<200 {
+            if let items = monitor.sample(settings)?.items, items.first?.working == false { return items }
+            usleep(10000)
+        }
+        return []
+    }
+    let first = waitForRows().first?.control
+    check(first?.confirmation == "Turn off Desk?", "status supplies control and confirmation")
+    if let first {
+        monitor.change(first) {}
+        monitor.change(first) { check(false, "double press") }
+        check(monitor.sample(settings)?.items.first?.working == true, "switch busy before action returns")
+        let after = waitForRows()
+        check(after.first?.control?.on == true && after.last?.title == "Try later", "failure re-reads status and shows one line")
+    }
+    check(monitor.sample(nil) == nil, "removing configuration clears switches")
 }
 
 print(failures == 0 ? "\nAll core tests passed." : "\n\(failures) failure(s).")

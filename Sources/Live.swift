@@ -39,53 +39,6 @@ func defaultCronDBPath(openclawConfig: String?) -> String? {
     return nil
 }
 
-/// Fast (<2 ms) read-only SQLite activity probe so 1 Hz menu-bar updates never wait on `openclaw cron list`.
-func probeActivitySQLite(_ path: String) -> ActivityStatus? {
-    var db: OpaquePointer?
-    let url = URL(fileURLWithPath: path).absoluteString + "?mode=ro"
-    defer { sqlite3_close(db) }
-    guard sqlite3_open_v2(url, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { return nil }
-    sqlite3_busy_timeout(db, 100)
-    var stmt: OpaquePointer?
-    defer { sqlite3_finalize(stmt) }
-    let sql = """
-        SELECT name, enabled,
-               json_extract(state_json, '$.nextRunAtMs'),
-               json_extract(state_json, '$.runningAtMs'),
-               coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus')),
-               json_type(state_json, '$.admissionDeferred') = 'object'
-        FROM cron_jobs
-        WHERE store_key = ?
-        """
-    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
-    let stateDir = URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent()
-    let key = stateDir.appendingPathComponent("cron/jobs.json").path
-    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    guard sqlite3_bind_text(stmt, 1, key, -1, transient) == SQLITE_OK else { return nil }
-
-    var a = ActivityStatus()
-    var result = sqlite3_step(stmt)
-    while result == SQLITE_ROW {
-        let name = sqlite3_column_text(stmt, 0).map { String(cString: $0) } ?? "job"
-        let enabled = sqlite3_column_int(stmt, 1) != 0
-        let nextMs = sqlite3_column_int64(stmt, 2)
-        let runMs = sqlite3_column_int64(stmt, 3)
-        let last = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
-        a.jobs.append(Job(
-            name: name,
-            runningSince: runMs > 0 ? Date(timeIntervalSince1970: Double(runMs) / 1000) : nil,
-            nextRun: nextMs > 0 ? Date(timeIntervalSince1970: Double(nextMs) / 1000) : nil,
-            lastFailed: last == "error" || last == "failed",
-            enabled: enabled,
-            isDeferred: sqlite3_column_int(stmt, 5) != 0
-        ))
-        result = sqlite3_step(stmt)
-    }
-    guard result == SQLITE_DONE else { return nil }
-    a.known = true
-    return a
-}
-
 /// Where OpenClaw keeps the agent's session store. Asked once from `openclaw sessions --json` (its "path"),
 /// so it follows whatever state directory the user's OpenClaw runs with.
 func sessionStorePath(cli: String?, env: [String: String]) -> String? {

@@ -62,6 +62,15 @@ func readSchedule(_ path: String) -> SavedSchedule? {
 
     var stmt: OpaquePointer?
     defer { sqlite3_finalize(stmt) }
+    // A receipt can land before the scheduler rewrites state_json. Older stores have no receipts.
+    let receipts = sqlite3_table_column_metadata(db, nil, "cron_run_receipts", "started_at_ms", nil, nil, nil, nil, nil) == SQLITE_OK
+    let latest = receipts ? """
+        LEFT JOIN (
+            SELECT store_key, job_id, status, max(started_at_ms) AS started, finished_at_ms
+            FROM cron_run_receipts WHERE store_key = ?1 AND status != 'skipped'
+            GROUP BY job_id
+        ) USING (store_key, job_id)
+        """ : ""
     let sql = """
         SELECT name, enabled,
                json_extract(job_json, '$.schedule.kind'),
@@ -73,8 +82,9 @@ func readSchedule(_ path: String) -> SavedSchedule? {
                json_extract(state_json, '$.lastRunAtMs'),
                coalesce(json_extract(state_json, '$.lastRunStatus'), json_extract(state_json, '$.lastStatus')),
                json_type(state_json, '$.admissionDeferred') = 'object'
-        FROM cron_jobs
-        WHERE store_key = ?
+               \(receipts ? ", status, started, finished_at_ms" : "")
+        FROM cron_jobs \(latest)
+        WHERE store_key = ?1
         ORDER BY nextRunAtMs IS NULL, nextRunAtMs, name COLLATE NOCASE
         """
     guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
@@ -100,18 +110,31 @@ func readSchedule(_ path: String) -> SavedSchedule? {
         let name = String((string(0) ?? "Scheduled task").prefix(160))
         let enabled = sqlite3_column_int(stmt, 1) != 0
         let kind = string(2) ?? "unknown"
-        let next = milliseconds(6), running = milliseconds(7)
-        let lastStatus = string(9)
-        let isDeferred = sqlite3_column_int(stmt, 10) != 0
-        schedule.activity.jobs.append(Job(name: name, runningSince: date(running), nextRun: date(next),
-                                          lastFailed: lastStatus == "error" || lastStatus == "failed", enabled: enabled,
-                                          isDeferred: isDeferred))
-        // Completed or disabled one-offs aren't part of the current schedule.
-        if kind != "at" || (enabled && (next != nil || running != nil)) {
-            let failed = lastStatus == "error" || lastStatus == "failed"
-            let row = ScheduleRow(name: name, enabled: enabled, kind: kind, expression: string(3), timezone: string(4), everyMs: milliseconds(5),
-                                  next: enabled ? date(next) : nil, running: running != nil, waiting: enabled && isDeferred && running == nil, failed: failed)
-            schedule.rows.append(row)
+        var next = milliseconds(6), running = milliseconds(7)
+        let last = milliseconds(8)
+        var lastStatus = string(9)
+        var deferred = sqlite3_column_int(stmt, 10) != 0
+        if let last, let due = next, due <= last { next = nil; deferred = false }
+        if let last, (running ?? 0) <= last { running = nil }
+        if receipts, let start = milliseconds(12), start >= (last ?? 0) {
+            if string(11) == "running", milliseconds(13) == nil, start > (last ?? 0) {
+                running = max(start, running ?? 0)
+            } else if milliseconds(13) != nil {
+                lastStatus = string(11)
+                if (running ?? 0) <= start { running = nil }
+                if (next ?? 0) <= start { next = nil; deferred = false }
+            }
+        }
+        let failed = ["error", "failed", "interrupted"].contains(lastStatus ?? "")
+        let finished = kind == "at" && running == nil && (!enabled || next == nil)
+        if !finished || failed {
+            let active = enabled && !finished
+            let waiting = active && deferred && running == nil
+            let due = active ? date(next) : nil
+            schedule.activity.jobs.append(Job(name: name, runningSince: date(running), nextRun: due,
+                                              lastFailed: failed, enabled: active, isDeferred: waiting))
+            schedule.rows.append(ScheduleRow(name: name, enabled: active, kind: kind, expression: string(3), timezone: string(4),
+                                             everyMs: milliseconds(5), next: due, running: running != nil, waiting: waiting, failed: failed))
         }
         result = sqlite3_step(stmt)
     }
@@ -122,7 +145,13 @@ func readSchedule(_ path: String) -> SavedSchedule? {
 
 /// One line per second for the companion's local web server. This path performs only passive probes.
 func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String? = nil) {
-    var resolved = Resolved.resolve(AppConfig.load())
+    var config = AppConfig.load()
+    var resolved = Resolved.resolve(config)
+    let switches = SwitchMonitor()
+    // The server writes a newline after a change, including a failed change.
+    DispatchQueue.global().async {
+        while readLine() != nil { _ = switches.sample(AppConfig.load().switches, force: true) }
+    }
     func metrics() -> String? { resolved.metricsDir ?? metricsDir }
     // The web server runs this process only while viewers are requesting status.
     let power = PowerSampler(metricsDir: metrics())
@@ -141,7 +170,8 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
         let modified = AppConfig.modificationDate()
         if modified != configDate {
             configDate = modified
-            resolved = Resolved.resolve(AppConfig.load())
+            config = AppConfig.load()
+            resolved = Resolved.resolve(config)
             power.setMetricsDir(metrics())
         }
         let withReadiness = !previous.gateway.live || tick - readinessAt >= 15
@@ -199,7 +229,7 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
             snapshot.activity.running.first { $0.name == active.label }?.name ?? "Active session"
         } ?? "Main chat"
         let context = contextNow(snapshot, lastLive: lastLive)
-        var status = panelJSON(PanelInput(snap: snapshot, name: resolved.name, context: context, contextLabel: label, now: snapshot.updatedAt))
+        var status = panelJSON(PanelInput(snap: snapshot, name: resolved.name, context: context, contextLabel: label, now: snapshot.updatedAt, switches: switches.sample(config.switches)))
         status["sampledAtMs"] = Int64(snapshot.updatedAt.timeIntervalSince1970 * 1000)
         status["sampledAt"] = formatClock(snapshot.updatedAt)
         if var data = try? JSONSerialization.data(withJSONObject: status) {

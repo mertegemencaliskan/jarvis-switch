@@ -1,6 +1,6 @@
 """Serve the Jarvis App: Chat, Switch and Operator on one phone page.
 
-The Switch page only shows. Chat and Operator act on this Mac, so they answer the owner's Tailscale login alone.
+Actions on this Mac answer the owner's Tailscale login alone.
 """
 
 import argparse
@@ -99,7 +99,45 @@ ASSETS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/icon.png": ("icons/app.png", "image/png"),
 }
-ACTING = ("/api/chat", "/api/operator/")
+ACTING = ("/api/chat", "/api/operator/", "/api/switch")
+SWITCH_CONFIG = pathlib.Path.home() / ".config/jarvis-switch/config.json"
+switch_lock = threading.Lock()
+
+
+def change_switch(body, monitor):
+    request = json.loads(body)
+    key, state = request["id"], request["state"]
+    if not isinstance(key, str) or not key or state not in ("on", "off"):
+        raise ValueError
+    if not switch_lock.acquire(blocking=False):
+        raise Refused("A switch is already changing.")
+    try:
+        config = json.loads(SWITCH_CONFIG.read_text())["switches"]
+
+        def command(name):
+            args = config[name]
+            if not isinstance(args, list) or not args or not all(isinstance(a, str) for a in args):
+                raise ValueError
+            return [str(pathlib.Path(a).expanduser()) if a.startswith("~/") else a for a in args]
+
+        result = subprocess.run(command("status"), capture_output=True, timeout=3, check=True)
+        rows = json.loads(result.stdout)["switches"]
+        if not any(row["id"] == key and isinstance(row["on"], bool) for row in rows):
+            raise ValueError
+        try:
+            result = subprocess.run(command("set") + [key, state], capture_output=True, timeout=22)
+        finally:
+            monitor.refresh_switches()
+        if result.returncode:
+            try:
+                message = json.loads(result.stdout or result.stderr)["error"].splitlines()[0][:200]
+            except (ValueError, KeyError, AttributeError, IndexError, TypeError):
+                message = "Switch command failed."
+            raise Refused(message)
+        return {"ok": True}
+    finally:
+        switch_lock.release()
+
 COOKIE = "jarvis_view"
 
 
@@ -113,6 +151,16 @@ class Monitor:
         self.requested_at = 0.0
         self.sample = None
         self.sample_at = 0.0
+        self.worker = None
+
+    def refresh_switches(self):
+        with self.lock:
+            if self.worker:
+                try:
+                    self.worker.stdin.write(b"\n")
+                    self.worker.stdin.flush()
+                except OSError:
+                    pass
 
     def current(self):
         with self.lock:
@@ -128,7 +176,9 @@ class Monitor:
     def collect(self):
         worker = None
         try:
-            worker = subprocess.Popen(self.command, stdout=subprocess.PIPE)
+            worker = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            with self.lock:
+                self.worker = worker
             for line in worker.stdout:
                 with self.lock:
                     now = time.monotonic()
@@ -137,7 +187,10 @@ class Monitor:
                     if line.startswith(b"{"):
                         self.sample, self.sample_at = line, now
         finally:
+            with self.lock:
+                self.worker = None
             if worker is not None:
+                worker.stdin.close()
                 if worker.poll() is None:
                     worker.terminate()
                     try:
@@ -201,8 +254,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         parts = urlsplit(self.path)
         try:
-            value = self.server.assistant.handle(method, parts.path, dict(parse_qsl(parts.query)), body,
-                                                 self.headers.get("Content-Type", "application/json"))
+            if parts.path == "/api/switch":
+                if method != "POST":
+                    self.send_body(HTTPStatus.METHOD_NOT_ALLOWED)
+                    return
+                value = change_switch(body, self.server.monitor)
+            else:
+                value = self.server.assistant.handle(method, parts.path, dict(parse_qsl(parts.query)), body,
+                                                     self.headers.get("Content-Type", "application/json"))
         except Refused as reason:
             self.answer(HTTPStatus.CONFLICT, {"error": str(reason)})
         except (ValueError, KeyError, TypeError, AttributeError):

@@ -46,13 +46,14 @@ func probeLearning(metricsDir: String?) -> LearningStatus? {
         }
     }
 
+    guard total > 0 else { return nil }
     var lastDate: String? = nil
     var lastCount = 0
     let receiptsPath = (base as NSString).appendingPathComponent("logs/cleanup_receipts.jsonl")
     if let text = try? String(contentsOfFile: receiptsPath, encoding: .utf8) {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
         var byDate: [String: Int] = [:]
-        for raw in lines.suffix(500) {
+        for raw in lines {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty,
                   let rec = parseJSON(Data(trimmed.utf8)) as? [String: Any],
@@ -93,7 +94,7 @@ func probeLearning(metricsDir: String?) -> LearningStatus? {
         }
     }
 
-    let cleanPercent = total > 0 ? Int((Double(total - friction) * 100.0 / Double(total)).rounded()) : 100
+    let cleanPercent = Int((Double(total - friction) * 100.0 / Double(total)).rounded())
     return LearningStatus(
         windowHours: 24,
         totalRuns: total,

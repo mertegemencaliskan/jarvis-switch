@@ -68,6 +68,17 @@
       "description": "Adds the button \"See <name>'s screen\" and says what it runs (argv, no shell). Default: no button.",
       "examples": [["/usr/bin/open", "-a", "Screen Sharing"]]
     },
+    "switches": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "status", "set"],
+      "description": "Optional switches on the Mac and phone. Both commands are argv lists.",
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "status": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Prints the current switches as JSON." },
+        "set": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Receives the switch id followed by on or off." }
+      }
+    },
     "offload": {
       "type": "object",
       "additionalProperties": false,

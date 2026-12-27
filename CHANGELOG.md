@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Schedule keeps running, waiting and failed jobs and the next three in view. Open the count for the rest.
+- Optional switches on the Mac and phone. Turning off asks once.
+- Use newer run receipts, retire completed one-offs, date tracked drive totals and clear stale readings.
+- Correct GGUF block sizes used for bits per weight.
+
 ## 0.7.7
 
 - New line: the program that keeps the processor busiest, with its cores, so you know why the fans are on while the assistant rests.

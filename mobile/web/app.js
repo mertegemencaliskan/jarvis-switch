@@ -26,6 +26,11 @@ function icon(name, tint) {
 function morph(old, fresh) {
   if (old.nodeType !== fresh.nodeType || old.nodeName !== fresh.nodeName) { old.replaceWith(fresh); return; }
   if (old.nodeType === Node.TEXT_NODE) { if (old.data !== fresh.data) old.data = fresh.data; return; }
+  if (fresh.getAttribute("role") === "switch") {
+    old.onclick = fresh.onclick;
+    old.disabled = fresh.disabled;
+    for (const key of ["aria-label", "aria-checked", "aria-busy"]) old.setAttribute(key, fresh.getAttribute(key));
+  }
   if (old.className !== fresh.className) old.className = fresh.className;
   if (old.title !== fresh.title) old.title = fresh.title;
   if (old.style.cssText !== fresh.style.cssText) old.style.cssText = fresh.style.cssText;

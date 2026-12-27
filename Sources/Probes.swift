@@ -256,7 +256,7 @@ func probeModel(baseURL: String?, configuredModel: String?) -> ModelStatus {
     return m
 }
 
-private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String) {
+func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String) {
     m.reachable = true
     m.modelID = j(o, "instance", "model") as? String
     // Splash serves both MLX and GGUF models; say which one this instance actually is, once the
@@ -264,7 +264,8 @@ private func fillSplash(_ m: inout ModelStatus, _ o: [String: Any], root: String
     m.runtime = "Splash"
     m.contextTokens = num(j(o, "maximum_context_tokens"))
     m.activeRequests = (j(o, "active_requests") as? [Any])?.count ?? 0
-    for k in ["prefilling", "decoding", "queued"] { m.activeRequests = max(m.activeRequests, Int(num(j(o, "scheduler", k)) ?? 0)) }
+    let lanes = ["prefilling", "decoding"].reduce(0) { $0 + Int(num(j(o, "scheduler", $1)) ?? 0) }
+    m.activeRequests = max(m.activeRequests, lanes)
     let kvFormat = j(o, "identity", "kv", "format") as? String
     let kvQuant = j(o, "identity", "kv", "quantization") as? String
     if let f = kvFormat {

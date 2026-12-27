@@ -8,7 +8,7 @@ with [OpenClaw](https://docs.openclaw.ai) and a local model. Click the icon and 
 - **How full is its head?** The active context window: tokens in use out of the window, whether it is
   reading the prompt or writing, and whether the conversation has been compacted.
 - **How fast, and at what cost?** Live tokens per second, time to first token, and your Mac's memory split
-  into the assistant, other apps and what is still free.
+  into the assistant, other apps and what is available.
 - **What exactly is loaded?** The model in use right now and its thinking effort (also with several
   models behind one router), its weight and KV-cache quantization, and an estimate of how much
   quality that quantization keeps compared with the full BF16 model.
@@ -62,9 +62,25 @@ when a new version is out.
   kept. **Details** adds weight quantization, size on disk, KV format, peak memory, prompt-cache hits and
   speculative decoding.
 - **Power & Efficiency**: battery level, macOS energy mode, live whole-Mac (`System` via AppleSMC `PSTR`), SoC (`PHPC`), GPU (`IOReport`), and adapter (`PDTR`) wattage with instant battery-assist detection, plus live token energy efficiency (`Wh / 1k tok`, `tok/W`, operating zone, and a 55–74 W long-haul cruise gauge).
+- **Schedule** keeps running, waiting and failed tasks in view with the next three. Open the count for the rest.
+  Next times use the Mac’s clock. A different cron time zone appears beside the recurrence.
 - **Pause**: Light (free the model's memory) or Deep (stop the model server), then Resume.
 
-Everything refreshes every second by default; you can slow it down in Settings.
+Live readings refresh every second by default. You can slow them down in Settings.
+Available memory includes reclaimable pages. It is total RAM less anonymous pages (excluding purgeable pages), wired memory and the compressor.
+
+### Optional switches
+
+Add a `switches` object to the settings file with a section `title` and two argv lists, `status` and `set`.
+Use absolute executable paths. The app runs them without a shell. Omit the object to hide the section.
+
+`status` prints JSON with a `switches` array. Each entry has a unique string `id`, a `title`, a Boolean `on`,
+an ISO timestamp `since` and a short `note`. The panel checks about every ten seconds while open and again
+after a change. Only this reading moves a switch.
+
+Turning off asks once. The app appends the id and `on` or `off` to `set`. Return the same JSON on success
+or exit with an error and print a one-line JSON `error`. The phone accepts changes only from the owner’s
+Tailscale session on the same page. A read times out after 3 seconds and a change after 22 seconds.
 
 ### The icon tells you the state
 
@@ -90,6 +106,8 @@ Optionally the menu bar shows the word too (Settings → General → Menu bar sh
   or icon and status in the menu bar, and the daily update check.
 - **Connection**: the OpenClaw config, the `openclaw` command, and the gateway and model-server
   addresses. Leave a field empty to detect it; **Test connection** runs the same checks as `--doctor`.
+- **Schedule** keeps running, waiting and failed tasks in view with the next three. Open the count for the rest.
+  Next times use the Mac’s clock. A different cron time zone appears beside the recurrence.
 - **Pause**: the commands behind Light, Deep and Resume.
 - **About**: version, update check and links.
 
@@ -212,9 +230,9 @@ replies. If your commands do not keep a "paused" marker file themselves, the app
 
 Chat, calls, Switch and Operator on your phone: [Jarvis App](https://github.com/mertegemencaliskan/jarvis-app).
 
-**Drives** (Mac and phone) shows what each connected drive has written today and in total. It reads the `drives.json` that WriteBrake keeps; without WriteBrake there is no card.
+**Drives** (Mac and phone) shows what each connected drive has written today and in total. It reads the `drives.json` that WriteBrake keeps; a log older than 20 minutes disappears. For drives without a lifetime counter the date marks the start of tracking.
 
-**Horizon** (Mac and phone) shows long tasks with a progress bar, the current step, open points and a finish time. Your assistant writes `state/horizon.json` in the same root folder; without the file there is no card:
+**Horizon** (Mac and phone) shows long tasks with a progress bar, the current step, open points and a finish time. Your assistant writes `state/horizon.json` in the same root folder; the card and comparisons disappear after 40 minutes without an update.
 
 ```json
 {"updatedAtMs": 1798039614333,

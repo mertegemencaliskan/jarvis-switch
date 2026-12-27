@@ -263,9 +263,9 @@ class AccessTests(unittest.TestCase):
         self.addCleanup(web.shutdown)
         return web.server_port
 
-    def ask(self, port, headers, method="POST", path="/api/chat/send"):
+    def ask(self, port, headers, method="POST", path="/api/chat/send", body=b"{}"):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        c.request(method, path, b"{}" if method == "POST" else None, headers)
+        c.request(method, path, body if method == "POST" else None, headers)
         status = c.getresponse().status
         c.close()
         return status
@@ -277,9 +277,35 @@ class AccessTests(unittest.TestCase):
                  ("Origin", "https://evil.example"), ("Origin", None), ("X-Jarvis-App", None), ("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Site", "cross-site")]
         for name, value in wrong:
             headers = {k: v for k, v in {**GOOD, name: value}.items() if v is not None}
-            for path in ("/api/chat/send", "/api/operator/command"):
+            for path in ("/api/chat/send", "/api/operator/command", "/api/switch"):
                 self.assertEqual(self.ask(port, headers, path=path), 403, (name, value))
         self.assertEqual(len(self.asked), 1)
+
+    def test_switch_checks_status_and_runs_only_configured_argv(self):
+        port = self.serve()
+        self.web.monitor = unittest.mock.Mock()
+        path = "/api/switch"
+        self.assertEqual(self.ask(port, GOOD, "GET", path), 405)
+        def post(key, state):
+            return self.ask(port, GOOD, path=path, body=json.dumps({"id": key, "state": state}))
+        config = {"switches": {"title": "Desk", "status": ["read"], "set": ["change", "desk"]}}
+        with unittest.mock.patch.object(server, "SWITCH_CONFIG") as file, unittest.mock.patch.object(server.subprocess, "run") as run:
+            file.read_text.return_value = json.dumps(config)
+            status = subprocess.CompletedProcess([], 0, b'{"switches":[{"id":"lamp","on":true}]}')
+            run.return_value = status
+            self.assertEqual(post("lamp", "restart"), 400)
+            run.assert_not_called()
+            self.assertEqual(post("missing", "off"), 400)
+            self.assertEqual(run.call_args.args[0], ["read"])
+            self.assertEqual(post("lamp", "off"), 200)
+            self.assertEqual(run.call_args.args[0], ["change", "desk", "lamp", "off"])
+            self.assertEqual(run.call_args.kwargs["timeout"], 22)
+            run.side_effect = [status, subprocess.CompletedProcess([], 1, b'{"error":"Try later"}')]
+            self.assertEqual(post("lamp", "on"), 409)
+            self.assertEqual(self.web.monitor.refresh_switches.call_count, 2)
+            run.side_effect = subprocess.TimeoutExpired("read", 3)
+            self.assertEqual(post("lamp", "on"), 502)
+        self.assertEqual(self.ask(self.serve(login=None), GOOD, path=path), 403)
 
     def test_files_and_calls_answer_only_the_owner_on_our_own_page(self):
         port, folder = self.serve(), tempfile.TemporaryDirectory()

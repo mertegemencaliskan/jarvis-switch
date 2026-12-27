@@ -38,7 +38,8 @@ func probeHorizon(metricsDir: String?) -> HorizonStatus? {
     guard let base = metricsDir, !base.isEmpty,
           let data = FileManager.default.contents(atPath: (base as NSString).appendingPathComponent("state/horizon.json"))
     else { return nil }
-    return parseHorizon(data)
+    guard let sample = parseHorizon(data), !sample.isStale(at: Date()) else { return nil }
+    return sample
 }
 
 func parseHorizon(_ data: Data) -> HorizonStatus? {

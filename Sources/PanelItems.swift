@@ -28,6 +28,7 @@ struct PanelItemList: View {
 }
 
 struct PanelItemView: View {
+    @EnvironmentObject var store: Store
     let item: PanelItem
 
     var body: some View {
@@ -115,6 +116,18 @@ struct PanelItemView: View {
                 }
                 Spacer(minLength: 8)
                 Text(item.trailing ?? "").font(.system(size: 12)).monospacedDigit().foregroundStyle(item.trailingTint?.color ?? .secondary)
+            }
+        case .toggle:
+            if let row = item.control {
+                Toggle(isOn: Binding(get: { row.on }, set: { _ in store.toggle(row) })) {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(row.title)
+                            if let note = row.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        if item.working == true { ProgressView().controlSize(.small) }
+                    }
+                }.toggleStyle(.switch).disabled(item.working == true)
             }
         case .fold:
             PanelFold(item: item)

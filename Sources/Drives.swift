@@ -5,6 +5,7 @@ struct DriveWrites: Equatable {
     var name: String
     var today: Double       // bytes
     var total: Double       // bytes in the drive's whole life, or since `since`
+    var totalText: String { formatWritten(total) + (since.map { " since " + formatDate($0) } ?? " in total") }
     var since: Date?        // set when the drive does not tell its whole life
 }
 
@@ -27,7 +28,8 @@ struct DriveStatus: Equatable {
 func probeDrives() -> DriveStatus? {
     let home = ProcessInfo.processInfo.environment["WRITEBRAKE_HOME"] ?? expandPath("~/Library/Application Support/WriteBrake")
     guard let data = FileManager.default.contents(atPath: (home as NSString).appendingPathComponent("drives.json")) else { return nil }
-    return parseDrives(data)
+    guard let sample = parseDrives(data), !sample.isStale(at: Date()) else { return nil }
+    return sample
 }
 
 /// Connected drives, the internal one first.

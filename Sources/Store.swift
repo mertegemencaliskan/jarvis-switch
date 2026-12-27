@@ -111,11 +111,24 @@ func liveSpeed(previous: Snapshot, current: Snapshot) -> Double? {
     if let batchTps = current.model.liveDecodeBatchTokensPerSecond, batchTps > 0.5 {
         return batchTps
     }
-    return previous.liveTokensPerSecond
+    return nil
 }
 
 final class Store: ObservableObject {
     static let shared = Store()
+    private let switches = SwitchMonitor()
+
+    func toggle(_ row: SwitchState) {
+        if row.on {
+            let alert = NSAlert()
+            alert.messageText = row.confirmation
+            alert.addButton(withTitle: "Turn off")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        switches.change(row) { self.objectWillChange.send() }
+        objectWillChange.send()
+    }
 
     @Published private(set) var config: AppConfig
     @Published private(set) var resolved: Resolved
@@ -245,11 +258,12 @@ final class Store: ObservableObject {
             if !s.gateway.live {
                 s.gateway = probeGateway(cfg.gatewayURL, withReadiness: false)
             }
-            if let cronPath, s.gateway.live, let saved = readSchedule(cronPath) {
-                s.activity = saved.activity
-                s.schedule = saved.rows
+            if let cronPath {
+                let saved = readSchedule(cronPath)
+                s.activity = s.gateway.live ? saved?.activity ?? ActivityStatus() : ActivityStatus()
+                s.schedule = saved?.rows
             }
-            s.sessions = storePath.flatMap { readSessions($0) } ?? previous.sessions
+            s.sessions = storePath.flatMap { readSessions($0) } ?? []
             let active = activeModel(s.sessions, cfg)
             s.active = active
             s.model = probeModel(baseURL: active.baseURL, configuredModel: active.alias)
@@ -308,8 +322,8 @@ final class Store: ObservableObject {
                     if wantReady { self.lastReadiness = now }
                 }
                 if let cliAct { s.activity = cliAct }
-                if wantLearning { s.horizon = horizon; s.drives = drives }
-                if let learn { s.learning = learn; self.lastJobs = now } else if wantCliJobs { self.lastJobs = now }
+                if wantLearning { s.horizon = horizon; s.drives = drives; s.learning = learn }
+                if wantLearning || wantCliJobs { self.lastJobs = now }
                 if wantStore {
                     self.lastSessionLookup = now
                     if let storePath { self.sessionStore = storePath }
@@ -322,7 +336,7 @@ final class Store: ObservableObject {
     }
 
     func panelInput(now: Date = Date()) -> PanelInput {
-        PanelInput(snap: snap, name: resolved.name, context: context, gatewayURL: resolved.gatewayURL, busy: offloadBusy, now: now)
+        PanelInput(snap: snap, name: resolved.name, context: context, gatewayURL: resolved.gatewayURL, busy: offloadBusy, now: now, switches: switches.sample(config.switches))
     }
 
     var context: ContextNow? { contextNow(snap, lastLive: lastLiveContext) }
