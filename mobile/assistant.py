@@ -407,11 +407,11 @@ class Operator:
 
     def get(self, name, query):
         target = query.get("target", "mac")
-        if target not in ("mac", "pc"):
+        if target not in ("mac", "pc", "jarvis"):
             raise Refused("Unknown computer.")
         if self.kind == "screen":
             return self.request("/api/operator/" + ("screen?target=" + target if name == "screen" else name))
-        if name == "screen":
+        if name in ("screen", "view"):
             raise Refused("This Operator shows no screen.")
         if name == "live":
             return {"busy": False, "actions": []}
@@ -425,8 +425,8 @@ class Operator:
         if self.kind == "screen":
             wanted = {k: query[k] for k in ("target", "mode") if k in query}
             return self.request("/api/operator/" + name + ("?" + urllib.parse.urlencode(wanted) if wanted else ""), body or b"{}", content_type)
-        if name in ("hear", "say"):
-            raise Refused("This Operator has no voice.")
+        if name in ("hear", "say", "bring"):
+            raise Refused("This Operator does not support that.")
         data = json.loads(body or b"{}")
         if name == "abort":
             sent = {"command": "stop"}
@@ -512,8 +512,8 @@ class Assistant:
             return {"ok": True}
         if self.operator is None:
             raise Refused("Jarvis Operator is not set up on this Mac yet.")
-        if method == "GET" and name in ("status", "screen", "live"):
+        if method == "GET" and name in ("status", "screen", "live", "view"):
             return self.operator.get(name, query)
-        if method == "POST" and name in ("command", "confirm", "abort", "hear", "say", "wake"):
+        if method == "POST" and name in ("command", "confirm", "abort", "hear", "say", "wake", "bring"):
             return self.operator.post(name, query, body, content_type)
         return None

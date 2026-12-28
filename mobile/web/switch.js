@@ -9,7 +9,13 @@ const badges = (item) => (item.badges ?? []).map((label) => element("span", "bad
 const percent = (value) => (100 * Math.min(1, Math.max(0, value ?? 0))).toFixed(2) + "%";
 const parts = (item, draw) => (item.parts ?? []).map(draw);
 
-const changing = new Set(), errors = new Map();
+const changing = new Set(), errors = new Map(); let hasScreen = false, checkedScreen = false, pausePending = null, pauseError = null, pauseAt = 0, pauseFrom = "";
+function actions(item) {
+  const list = (item.parts ?? []).filter((p) => p.action !== "screen" || hasScreen), isPause = list.some((p) => p.action !== "screen");
+  if (!list.length) return false; if (pausePending && isPause) return element("div", "row", element("span", "spin"), element("span", "grow", pausePending));
+  const row = element("div", "actions", ...list.map((p) => { const b = element("button", "act" + (p.tint === "blue" ? " primary" : ""), p.icon && icon(p.icon, p.tint === "blue" ? "text" : "muted"), p.label); b.type = "button"; if (p.help) b.title = p.help; b.onclick = async () => { if (p.action === "screen") return open("operator", "jarvis"); if (pausePending || (p.confirm && !confirm(p.confirm))) return; pauseError = null; pausePending = p.action === "restore" ? "Resuming…" : "Pausing…"; pauseAt = Date.now(); pauseFrom = list.map((x) => x.action).join(","); render(last); try { const r = await ask("/api/pause", { action: p.action }); if (r.busy) { pausePending = r.busy; render(last); } } catch (e) { pausePending = null; pauseError = e.message; render(last); } }; return b; }));
+  return pauseError && isPause ? element("div", "group", row, element("p", "note alert", pauseError)) : row;
+}
 function toggle(item) {
   const { id, title, on, note } = item.control;
   const busy = changing.has(id) || !!item.working;
@@ -34,7 +40,8 @@ function toggle(item) {
 
 const kinds = {
   toggle: (i) => toggle(i),
-  row: (i) => element("div", "row", icon(i.icon, i.tint), element("span", "grow", i.title),
+  actions: (i) => actions(i),
+  row: (i) => element("div", "row", i.working ? element("span", "spin") : icon(i.icon, i.tint), element("span", "grow", i.title),
     i.trailing && tinted(element("span", "tail", i.trailing), i.trailingTint)),
   note: (i) => element("p", "note", i.title),
   line: (i) => element("div", "line", i.icon && icon(i.icon, i.tint), element("span", i.tint === "text" ? "name" : "muted", i.title),
@@ -87,8 +94,9 @@ function render(sample) {
   // Sections and rows can move between samples. Preserve disclosure by section, not position.
   const opened = new Set([...$("sections").children].filter((s) => s.querySelector(".fold")?.open)
     .map((s) => s.firstElementChild.childNodes[0]?.data));
-  show("sections", ...sample.sections.map((s) => element("section", "",
-    element("h2", "", s.title, s.trailing && element("span", "", s.trailing)), element("div", "card rows", ...draw(s.items)))));
+  if (!checkedScreen && sample.sections.some((s) => s.items?.some((i) => i.parts?.some((p) => p.action === "screen")))) { checkedScreen = true; ask("/api/operator/status").then((s) => { const ok = Boolean(s.jarvis); if (ok !== hasScreen) { hasScreen = ok; if (last) render(last); } }).catch(() => { hasScreen = false; }); }
+  const pSec = sample.sections.find((s) => s.title === "Pause"); if (pausePending && (!pSec || pSec.items?.some((i) => i.working) || pSec.items?.find((i) => i.kind === "actions")?.parts?.map((p) => p.action).join(",") !== pauseFrom || Date.now() - pauseAt > 4000)) pausePending = null;
+  show("sections", ...sample.sections.flatMap((s) => { const body = draw(s.items).filter(Boolean); return body.length ? [s.title ? element("section", "", element("h2", "", s.title, s.trailing && element("span", "", s.trailing)), element("div", "card rows", ...body)) : element("section", "", ...body)] : []; }));
   for (const section of $("sections").children) {
     const fold = section.querySelector(".fold");
     if (fold) fold.open = opened.has(section.firstElementChild.childNodes[0]?.data);
@@ -142,7 +150,7 @@ addEventListener("online", () => { if (shown && !document.hidden) { fails = 0; c
 
 let shown = false;
 pages.switch = {
-  open() { shown = true; fails = 0; clearTimeout(timer); refresh(); },
+  open() { shown = true; fails = 0; checkedScreen = false; clearTimeout(timer); refresh(); },
   close() { shown = false; clearTimeout(timer); pending?.abort(); },
 };
 })();

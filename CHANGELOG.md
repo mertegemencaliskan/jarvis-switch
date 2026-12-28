@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Mac and phone show the same sections in the same order. Pause, the screen button and optional switches come last.
+- Pause and resume from the phone. It asks once before pausing.
+- See the assistant's own screen on the phone, with Bring here and Send back, if your Operator offers it.
+
 ## 0.8.0
 
 - Schedule keeps running, waiting and failed jobs and the next three in view. Open the count for the rest.

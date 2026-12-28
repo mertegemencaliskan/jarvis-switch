@@ -54,17 +54,18 @@
   <main id="operator" hidden>
     <button id="look" type="button"><canvas id="screen" hidden></canvas><span>Looking…</span></button>
     <div id="log" aria-live="polite"><p class="hint">Tell your Mac what to do.</p></div>
+    <div id="view" class="rows" hidden></div>
     <div id="approval" hidden><p id="wish"></p><button id="yes" type="button">Allow</button><button id="no" type="button">Don't</button></div>
     <div class="pickers">
       <div id="targets" class="choice" role="group" aria-label="Computer">
-        <button type="button" data-value="auto" aria-pressed="true">Auto</button><button type="button" data-value="mac">Mac</button><button type="button" data-value="pc">PC</button>
+        <button type="button" data-value="auto" aria-pressed="true">Auto</button><button type="button" data-value="mac">Mac</button><button type="button" data-value="pc">PC</button><button type="button" data-value="jarvis" hidden>Jarvis</button>
       </div>
       <div id="modes" class="choice" role="group" aria-label="What it may do">
         <button type="button" data-value="dry_run" aria-pressed="true">Plan</button><button type="button" data-value="guide">Guide</button><button type="button" data-value="drive">Do it</button>
       </div>
     </div>
     <form id="order"><input id="wanted" placeholder="Open Safari" aria-label="Command" autocomplete="off" enterkeyhint="go"><button class="round" aria-label="Run"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
-    <div class="live">
+    <div id="live" class="live">
       <button id="aloud" class="round plain" type="button" aria-label="Jarvis speaks" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="waves" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
       <button id="talk" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span>Talk</span></button>
       <button id="halt" class="round halt" type="button" aria-label="Stop everything"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>

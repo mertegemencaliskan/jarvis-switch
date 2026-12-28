@@ -336,7 +336,7 @@ final class Store: ObservableObject {
     }
 
     func panelInput(now: Date = Date()) -> PanelInput {
-        PanelInput(snap: snap, name: resolved.name, context: context, gatewayURL: resolved.gatewayURL, busy: offloadBusy, now: now, switches: switches.sample(config.switches))
+        PanelInput(snap: snap, name: resolved.name, context: context, gatewayURL: resolved.gatewayURL, busy: offloadBusy, now: now, switches: switches.sample(config.switches), offload: resolved.offloadConfigured ? resolved.offload : nil, result: result.flatMap { now.timeIntervalSince($0.at) < 600 ? $0.text : nil }, hasScreen: resolved.screen != nil)
     }
 
     var context: ContextNow? { contextNow(snap, lastLive: lastLiveContext) }
@@ -377,41 +377,17 @@ final class Store: ObservableObject {
         result = ("Upgrade command copied. Paste it in Terminal.", Date())
     }
 
-    func offloadLight() { runOffload(resolved.offload?.light, busy: "Pausing (light)…", marker: .pause("light")) }
-    func offloadDeep() { runOffload(resolved.offload?.deep, busy: "Pausing (deep)…", marker: .pause("deep")) }
-    func restore() { runOffload(resolved.offload?.restore, busy: "Resuming \(resolved.name)…", marker: .resume) }
-
-    enum MarkerChange { case pause(String), resume }
-
-    private func runOffload(_ argv: [String]?, busy: String, marker: MarkerChange) {
-        guard let argv = argv, !argv.isEmpty, offloadBusy == nil else { return }
-        offloadBusy = busy
-        let env = resolved.cliEnv
-        // Without a marker file of the user's own, the app keeps one so the panel knows it is paused.
-        let ownMarker = resolved.offload?.stateFile == nil
-        DispatchQueue.global(qos: .userInitiated).async {
-            let r = runCommand(argv.map(expandPath), timeout: 900, env: env)
-            let o = lastJSONObject(r.output)
-            let text = Store.summarize(o, code: r.code, raw: r.output)
-            let ok = r.code == 0 && o?["error"] == nil && (o?["offloaded"] as? Bool) != false && (o?["restored"] as? Bool) != false
-            if ownMarker && ok {
-                switch marker {
-                case .pause(let mode):
-                    let body: [String: Any] = ["mode": mode, "purpose": "paused from the menu bar",
-                                               "since": ISO8601DateFormatter().string(from: Date())]
-                    try? FileManager.default.createDirectory(atPath: (appPauseMarker as NSString).deletingLastPathComponent,
-                                                             withIntermediateDirectories: true)
-                    try? JSONSerialization.data(withJSONObject: body).write(to: URL(fileURLWithPath: appPauseMarker))
-                case .resume:
-                    try? FileManager.default.removeItem(atPath: appPauseMarker)
-                }
-            }
-            DispatchQueue.main.async {
-                self.offloadBusy = nil
-                self.result = (text, Date())
-                self.refresh(full: true)
-            }
-        }
+    func pause(_ action: String) {
+        guard offloadBusy == nil, Store.offloadArgv(action, resolved.offload) != nil else { return }
+        offloadBusy = action == "restore" ? "Resuming \(resolved.name)…" : "Pausing (\(action))…"; let cfg = resolved
+        DispatchQueue.global(qos: .userInitiated).async { let res = Store.runOffloadNow(action, cfg); DispatchQueue.main.async { self.offloadBusy = nil; if let res { self.result = (res.text, Date()) }; self.refresh(full: true) } }
+    }
+    static func offloadArgv(_ a: String, _ o: OffloadConfig?) -> [String]? { let v = a == "light" ? o?.light : a == "deep" ? o?.deep : a == "restore" ? o?.restore : nil; return v?.isEmpty == false ? v : nil }
+    static func runOffloadNow(_ action: String, _ resolved: Resolved, marker: String = appPauseMarker) -> (ok: Bool, text: String)? {
+        guard let argv = offloadArgv(action, resolved.offload) else { return nil }
+        let r = runCommand(argv.map(expandPath), timeout: 900, env: resolved.cliEnv), o = lastJSONObject(r.output), ok = r.code == 0 && (o?["error"] ?? NSNull()) is NSNull && (o?["offloaded"] as? Bool) != false && (o?["restored"] as? Bool) != false
+        if resolved.offload?.stateFile == nil && ok { if action == "restore" { try? FileManager.default.removeItem(atPath: marker) } else { try? FileManager.default.createDirectory(atPath: (marker as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try? JSONSerialization.data(withJSONObject: ["mode": action, "purpose": "paused from the menu bar", "since": ISO8601DateFormatter().string(from: Date())]).write(to: URL(fileURLWithPath: marker)) } }
+        return (ok, Store.summarize(o, code: r.code, raw: r.output))
     }
 
     static func summarize(_ o: [String: Any]?, code: Int32, raw: String) -> String {

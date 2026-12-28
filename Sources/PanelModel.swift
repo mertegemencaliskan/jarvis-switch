@@ -5,7 +5,7 @@ import Foundation
 // New drawing kind: add it to PanelKind, PanelItemView and `kinds` in app.js; scripts/test.sh checks all three.
 
 enum PanelKind: String, Codable, CaseIterable {
-    case row, note, line, figure, heading, bar, legend, foot, scale, tiles, pair, task, toggle, fold, group, rule
+    case row, note, line, figure, heading, bar, legend, foot, scale, tiles, pair, task, toggle, actions, fold, group, rule
 }
 
 enum PanelTint: String, Codable, CaseIterable {
@@ -17,6 +17,7 @@ struct PanelPart: Codable, Equatable {
     var tint: PanelTint = .muted
     var icon: String? = nil
     var value: Double? = nil
+    var action: String? = nil, help: String? = nil, confirm: String? = nil
 }
 
 struct PanelTile: Codable, Equatable {
@@ -65,9 +66,9 @@ struct PanelHeader: Codable, Equatable {
 let panelIcons = [
     "arrow.down.right", "arrow.triangle.2.circlepath", "arrow.up.right", "battery.0percent", "battery.100percent",
     "battery.25percent", "battery.50percent", "battery.75percent", "bolt.circle", "bolt.fill", "bolt.horizontal.circle",
-    "brain.head.profile", "brain.head.profile.fill", "checkmark.circle.fill", "clock", "cloud", "cpu", "desktopcomputer",
+    "brain.head.profile", "brain.head.profile.fill", "checkmark.circle.fill", "clock", "cloud", "cpu", "desktopcomputer", "display",
     "ellipsis", "ellipsis.circle", "equal", "exclamationmark.circle.fill", "exclamationmark.triangle.fill", "hourglass",
-    "info.circle", "moon.fill", "moon.zzz.fill", "pause.circle", "pause.circle.fill", "play.circle.fill", "questionmark.circle",
+    "info.circle", "moon.fill", "moon.zzz", "moon.zzz.fill", "pause", "pause.circle", "pause.circle.fill", "play.circle.fill", "play.fill", "questionmark.circle",
     "sparkles", "speedometer", "square.grid.2x2", "square.stack.3d.up", "timer", "waveform",
 ]
 
@@ -80,6 +81,7 @@ struct PanelInput {
     var busy: String?
     var now = Date()
     var switches: PanelSection?
+    var offload: OffloadConfig? = nil, result: String? = nil, hasScreen = false
 }
 
 func panelHeader(_ p: PanelInput) -> PanelHeader {
@@ -99,7 +101,6 @@ func panelHeader(_ p: PanelInput) -> PanelHeader {
 func panelSections(_ p: PanelInput) -> [PanelSection] {
     let s = p.snap
     var out = [PanelSection(title: "Activity", items: activityItems(p))]
-    if let switches = p.switches { out.append(switches) }
     if let c = p.context, s.gateway.live || c.live {
         out.append(PanelSection(title: "Context", trailing: p.contextLabel ?? c.label, items: contextItems(c)))
     }
@@ -124,7 +125,15 @@ func panelSections(_ p: PanelInput) -> [PanelSection] {
         out.append(PanelSection(title: "Schedule", trailing: s.gateway.live ? "\(rows.filter(\.enabled).count) active" : "Last saved",
                                 items: scheduleItems(rows, live: s.gateway.live, now: p.now)))
     }
-    return out
+    if let o = p.offload, o.light != nil || o.deep != nil || o.restore != nil { out.append(PanelSection(title: "Pause", items: pauseItems(p, o))) }
+    if p.hasScreen { out.append(PanelSection(title: "", items: [PanelItem(kind: .actions, parts: [PanelPart(label: "See \(p.name)’s screen", icon: "display", action: "screen")])])) }
+    if let switches = p.switches { out.append(switches) }; return out
+}
+private func pauseItems(_ p: PanelInput, _ o: OffloadConfig) -> [PanelItem] {
+    let b = [o.light != nil ? PanelPart(label: "Light", icon: "pause", action: "light", help: o.lightLabel ?? "Release the model's memory; resumes in seconds", confirm: "Pause \(p.name) (light)?") : nil, o.deep != nil ? PanelPart(label: "Deep", icon: "moon.zzz", action: "deep", help: o.deepLabel ?? "Stop the model server; frees the most memory", confirm: "Pause \(p.name) (deep)?") : nil].compactMap { $0 }
+    return (p.busy.map { [PanelItem(kind: .row, icon: "hourglass", title: $0, tint: .blue, working: true)] }
+        ?? (p.snap.offload.active ? [PanelItem(kind: .row, icon: "pause.circle.fill", title: "Paused" + (p.snap.offload.mode.map { " (\($0))" } ?? ""), trailing: p.snap.offload.purpose, tint: .indigo)] + (o.restore != nil ? [PanelItem(kind: .actions, parts: [PanelPart(label: "Resume \(p.name)", tint: .blue, icon: "play.fill", action: "restore")])] : [])
+            : (b.isEmpty ? [] : [PanelItem(kind: .actions, parts: b)]) + [PanelItem(kind: .note, title: "Pause \(p.name) and free its memory for another task. Resume with one click.")])) + (p.result.map { [PanelItem(kind: .note, title: $0)] } ?? [])
 }
 
 // MARK: - sections

@@ -147,10 +147,10 @@ func readSchedule(_ path: String) -> SavedSchedule? {
 func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String? = nil) {
     var config = AppConfig.load()
     var resolved = Resolved.resolve(config)
-    let switches = SwitchMonitor()
+    let switches = SwitchMonitor(), stateLock = NSLock(), wake = DispatchSemaphore(value: 0); var pauseBusy: String?, pauseResult: (text: String, at: Date)?
     // The server writes a newline after a change, including a failed change.
     DispatchQueue.global().async {
-        while readLine() != nil { _ = switches.sample(AppConfig.load().switches, force: true) }
+        while let line = readLine() { if let o = parseJSON(Data(line.utf8)) as? [String: Any] { stateLock.lock(); pauseBusy = o["busy"] as? String; pauseResult = (o["result"] as? String).map { ($0, Date()) }; stateLock.unlock() } else { _ = switches.sample(AppConfig.load().switches, force: true) }; wake.signal() }
     }
     func metrics() -> String? { resolved.metricsDir ?? metricsDir }
     // The web server runs this process only while viewers are requesting status.
@@ -229,7 +229,8 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
             snapshot.activity.running.first { $0.name == active.label }?.name ?? "Active session"
         } ?? "Main chat"
         let context = contextNow(snapshot, lastLive: lastLive)
-        var status = panelJSON(PanelInput(snap: snapshot, name: resolved.name, context: context, contextLabel: label, now: snapshot.updatedAt, switches: switches.sample(config.switches)))
+        stateLock.lock(); let busy = pauseBusy, res = pauseResult.flatMap { snapshot.updatedAt.timeIntervalSince($0.at) < 600 ? $0.text : nil }; stateLock.unlock()
+        var status = panelJSON(PanelInput(snap: snapshot, name: resolved.name, context: context, contextLabel: label, busy: busy, now: snapshot.updatedAt, switches: switches.sample(config.switches), offload: resolved.offloadConfigured ? resolved.offload : nil, result: res, hasScreen: resolved.screen != nil))
         status["sampledAtMs"] = Int64(snapshot.updatedAt.timeIntervalSince1970 * 1000)
         status["sampledAt"] = formatClock(snapshot.updatedAt)
         if var data = try? JSONSerialization.data(withJSONObject: status) {
@@ -238,7 +239,6 @@ func streamCompanionStatus(cronDB: String, sessionDB: String, metricsDir: String
         }
         previous = snapshot
         let finished = process.systemUptime
-        nextTick = max(nextTick + 1, finished)
-        Thread.sleep(forTimeInterval: nextTick - finished)
+        nextTick = wake.wait(timeout: .now() + max(0, max(nextTick + 1, finished) - finished)) == .success ? process.systemUptime : max(nextTick + 1, finished)
     }
 }

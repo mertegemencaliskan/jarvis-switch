@@ -26,10 +26,10 @@ function icon(name, tint) {
 function morph(old, fresh) {
   if (old.nodeType !== fresh.nodeType || old.nodeName !== fresh.nodeName) { old.replaceWith(fresh); return; }
   if (old.nodeType === Node.TEXT_NODE) { if (old.data !== fresh.data) old.data = fresh.data; return; }
-  if (fresh.getAttribute("role") === "switch") {
+  if (fresh.nodeName === "BUTTON") {
     old.onclick = fresh.onclick;
     old.disabled = fresh.disabled;
-    for (const key of ["aria-label", "aria-checked", "aria-busy"]) old.setAttribute(key, fresh.getAttribute(key));
+    for (const key of ["aria-label", "aria-checked", "aria-busy"]) { if (fresh.hasAttribute(key)) old.setAttribute(key, fresh.getAttribute(key)); else old.removeAttribute(key); }
   }
   if (old.className !== fresh.className) old.className = fresh.className;
   if (old.title !== fresh.title) old.title = fresh.title;
@@ -65,15 +65,15 @@ const choice = (box, value) => { for (const b of $(box).children) b.setAttribute
 
 const pages = {};
 let page = null;
-function open(name) {
+function open(name, arg) {
   if (!pages[name]) name = "chat";
-  if (page === name) return;
+  if (page === name && !arg) return;
   if (page) pages[page].close();
   page = name;
   for (const key in pages) $(key).hidden = key !== name;
   choice("pages", name);
   try { localStorage.setItem("page", name); } catch { /* private browsing */ }
-  pages[name].open();
+  pages[name].open(arg);
 }
 
 addEventListener("DOMContentLoaded", () => {

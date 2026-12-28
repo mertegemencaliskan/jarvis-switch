@@ -243,6 +243,10 @@ class OperatorTests(unittest.TestCase):
         operator.post("confirm", {}, b'{"id": "t1", "approve": "yes"}', "")
         operator.post("abort", {}, b"{}", "")
         self.assertEqual(got, [{"command": "open app Safari --mode=dry_run", "target": "mac"}, {"deny": "t1"}, {"command": "stop"}])
+        for fn in (lambda: operator.get("view", {}), lambda: operator.post("bring", {}, b"{}", "")): self.assertRaises(assistant.Refused, fn)
+        scr = assistant.Operator({"url": "http://127.0.0.1:%d" % fake.server_port, "kind": "screen"})
+        with unittest.mock.patch.object(scr, "request", return_value={"ok": True}) as req:
+            scr.get("screen", {"target": "jarvis"}); scr.get("view", {}); scr.post("bring", {}, b'{"window":"w","back":false}', "application/json"); self.assertEqual([c.args[0] for c in req.call_args_list], ["/api/operator/screen?target=jarvis", "/api/operator/view", "/api/operator/bring"])
 
     def test_only_this_mac(self):
         with self.assertRaises(ValueError):
@@ -277,7 +281,7 @@ class AccessTests(unittest.TestCase):
                  ("Origin", "https://evil.example"), ("Origin", None), ("X-Jarvis-App", None), ("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Site", "cross-site")]
         for name, value in wrong:
             headers = {k: v for k, v in {**GOOD, name: value}.items() if v is not None}
-            for path in ("/api/chat/send", "/api/operator/command", "/api/switch"):
+            for path in ("/api/chat/send", "/api/operator/command", "/api/switch", "/api/pause"):
                 self.assertEqual(self.ask(port, headers, path=path), 403, (name, value))
         self.assertEqual(len(self.asked), 1)
 
@@ -306,6 +310,18 @@ class AccessTests(unittest.TestCase):
             run.side_effect = subprocess.TimeoutExpired("read", 3)
             self.assertEqual(post("lamp", "on"), 502)
         self.assertEqual(self.ask(self.serve(login=None), GOOD, path=path), 403)
+
+    def test_pause_returns_at_once_refuses_overlap_and_never_accepts_commands(self):
+        port = self.serve(); mon = self.web.monitor = unittest.mock.Mock(command=["/fake/JarvisSwitch"]); cfg, gate, done = {"name": "Jarvis", "offload": {"light": ["/bin/true"], "restore": ["/bin/true"]}}, threading.Event(), threading.Event()
+        def slow(cmd, **_): gate.wait(5); done.set(); return subprocess.CompletedProcess(cmd, 0, '{"ok":true,"text":"Offloaded."}' if cmd[-1] == "light" else '{"ok":true,"text":"Back."}')
+        with unittest.mock.patch.object(server, "SWITCH_CONFIG") as file, unittest.mock.patch.object(server.subprocess, "run", side_effect=slow) as run:
+            file.read_text.return_value = json.dumps(cfg); self.assertEqual(self.ask(port, GOOD, "GET", "/api/pause"), 405)
+            for bad in ({"action": "light", "cmd": ["id"]}, {"action": "shell"}, {"action": "deep"}): self.assertEqual(self.ask(port, GOOD, "POST", "/api/pause", json.dumps(bad)), 400)
+            run.assert_not_called(); c = http.client.HTTPConnection("127.0.0.1", port, timeout=5); c.request("POST", "/api/pause", b'{"action":"light"}', GOOD); r = c.getresponse(); body = json.loads(r.read()); c.close()
+            self.assertEqual((r.status, body, self.ask(port, GOOD, "POST", "/api/pause", b'{"action":"light"}')), (200, {"ok": True, "busy": "Pausing (light)…"}, 409))
+            gate.set(); done.wait(5); time.sleep(0.05); self.assertEqual(run.call_args.args[0], ["/fake/JarvisSwitch", "--pause", "light"]); mon.set_pause.assert_any_call(None, "Offloaded.")
+            done.clear(); self.assertEqual(self.ask(port, GOOD, "POST", "/api/pause", b'{"action":"restore"}'), 200); done.wait(5); time.sleep(0.05); self.assertEqual(run.call_args.args[0], ["/fake/JarvisSwitch", "--pause", "restore"])
+        self.assertEqual(self.ask(self.serve(login=None), GOOD, "POST", "/api/pause", b'{"action":"light"}'), 403)
 
     def test_files_and_calls_answer_only_the_owner_on_our_own_page(self):
         port, folder = self.serve(), tempfile.TemporaryDirectory()

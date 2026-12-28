@@ -64,7 +64,7 @@ when a new version is out.
 - **Power & Efficiency**: battery level, macOS energy mode, live whole-Mac (`System` via AppleSMC `PSTR`), SoC (`PHPC`), GPU (`IOReport`), and adapter (`PDTR`) wattage with instant battery-assist detection, plus live token energy efficiency (`Wh / 1k tok`, `tok/W`, operating zone, and a 55–74 W long-haul cruise gauge).
 - **Schedule** keeps running, waiting and failed tasks in view with the next three. Open the count for the rest.
   Next times use the Mac’s clock. A different cron time zone appears beside the recurrence.
-- **Pause**: Light (free the model's memory) or Deep (stop the model server), then Resume.
+- **Pause**: Light (free the model's memory) or Deep (stop the model server), then Resume — on both the Mac and the phone (confirming before pausing), followed by the optional screen button and optional switches last.
 
 Live readings refresh every second by default. You can slow them down in Settings.
 Available memory includes reclaimable pages. It is total RAM less anonymous pages (excluding purgeable pages), wired memory and the compressor.

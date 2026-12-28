@@ -99,9 +99,24 @@ ASSETS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/icon.png": ("icons/app.png", "image/png"),
 }
-ACTING = ("/api/chat", "/api/operator/", "/api/switch")
+ACTING = ("/api/chat", "/api/operator/", "/api/switch", "/api/pause")
 SWITCH_CONFIG = pathlib.Path.home() / ".config/jarvis-switch/config.json"
-switch_lock = threading.Lock()
+switch_lock, pause_lock, pause_state = threading.Lock(), threading.Lock(), {"busy": None, "result": None}
+def start_pause(body, monitor):
+    req = json.loads(body); action = req.get("action") if isinstance(req, dict) and set(req) == {"action"} else None
+    cfg = json.loads(SWITCH_CONFIG.read_text()) if action in ("light", "deep", "restore") else {}; argv = (cfg.get("offload") or {}).get(action)
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv): raise ValueError
+    busy = f"Resuming {str(cfg.get('name') or 'Jarvis').strip() or 'Jarvis'}…" if action == "restore" else f"Pausing ({action})…"
+    with pause_lock:
+        if pause_state["busy"]: raise Refused(pause_state["busy"])
+        pause_state.update(busy=busy, result=None)
+    cmd = [monitor.command[0] if monitor and isinstance(getattr(monitor, "command", None), (list, tuple)) else str(pathlib.Path(__file__).resolve().parent / "JarvisSwitch.app/Contents/MacOS/JarvisSwitch"), "--pause", action]
+    def run():
+        try: r = subprocess.run(cmd, capture_output=True, text=True, timeout=910); text = (json.loads(r.stdout).get("text") if r.stdout.strip().startswith("{") else None) or ("Done." if r.returncode == 0 else "Pause command failed.")
+        except (OSError, subprocess.SubprocessError, ValueError): text = "Pause command failed."
+        with pause_lock: pause_state.update(busy=None, result=text)
+        monitor and monitor.set_pause(None, text)
+    monitor and monitor.set_pause(busy); threading.Thread(target=run, name="jarvis-pause", daemon=True).start(); return {"ok": True, "busy": busy}
 
 
 def change_switch(body, monitor):
@@ -151,16 +166,17 @@ class Monitor:
         self.requested_at = 0.0
         self.sample = None
         self.sample_at = 0.0
-        self.worker = None
+        self.worker, self.pause, self.pause_at = None, None, 0.0
 
-    def refresh_switches(self):
+    def refresh_switches(self, line=b"\n"):
         with self.lock:
             if self.worker:
                 try:
-                    self.worker.stdin.write(b"\n")
+                    self.worker.stdin.write(line)
                     self.worker.stdin.flush()
                 except OSError:
                     pass
+    def set_pause(self, busy, result=None): p = {"busy": busy, "result": result}; self.pause, self.pause_at = (p if (busy or result) else None), time.monotonic(); self.refresh_switches((json.dumps(p) + "\n").encode())
 
     def current(self):
         with self.lock:
@@ -178,7 +194,8 @@ class Monitor:
         try:
             worker = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             with self.lock:
-                self.worker = worker
+                self.worker = worker; saved = self.pause if self.pause and (self.pause["busy"] or time.monotonic() - self.pause_at < 600) else None
+            if saved: worker.stdin.write((json.dumps(saved) + "\n").encode()); worker.stdin.flush()
             for line in worker.stdout:
                 with self.lock:
                     now = time.monotonic()
@@ -254,11 +271,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         parts = urlsplit(self.path)
         try:
-            if parts.path == "/api/switch":
-                if method != "POST":
-                    self.send_body(HTTPStatus.METHOD_NOT_ALLOWED)
-                    return
-                value = change_switch(body, self.server.monitor)
+            if parts.path in ("/api/switch", "/api/pause"):
+                if method != "POST": self.send_body(HTTPStatus.METHOD_NOT_ALLOWED); return
+                value = (change_switch if parts.path == "/api/switch" else start_pause)(body, self.server.monitor)
             else:
                 value = self.server.assistant.handle(method, parts.path, dict(parse_qsl(parts.query)), body,
                                                      self.headers.get("Content-Type", "application/json"))

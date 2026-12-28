@@ -38,8 +38,8 @@ struct PanelItemView: View {
     @ViewBuilder private var drawn: some View {
         switch item.kind {
         case .row:
-            InfoRow(icon: symbol(item.icon ?? "circle", or: "circle"), title: item.title ?? "", tint: item.tint?.color ?? .secondary,
-                    trailing: item.trailing, trailingColor: item.trailingTint?.color)
+            if item.working == true { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(item.title ?? "").font(.system(size: 13)) } }
+            else { InfoRow(icon: symbol(item.icon ?? "circle", or: "circle"), title: item.title ?? "", tint: item.tint?.color ?? .secondary, trailing: item.trailing, trailingColor: item.trailingTint?.color) }
         case .note:
             Text(item.title ?? "").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         case .line:
@@ -125,10 +125,13 @@ struct PanelItemView: View {
                             Text(row.title)
                             if let note = row.note { Text(note).font(.caption).foregroundStyle(.secondary) }
                         }
+                        Spacer(minLength: 8)
                         if item.working == true { ProgressView().controlSize(.small) }
                     }
                 }.toggleStyle(.switch).disabled(item.working == true)
             }
+        case .actions:
+            HStack(spacing: 8) { ForEach(Array((item.parts ?? []).enumerated()), id: \.offset) { _, p in Button { p.action == "screen" ? store.openScreen() : store.pause(p.action ?? "") } label: { Label(p.label, systemImage: p.icon ?? "circle") }.buttonStyle(PanelButtonStyle(prominent: p.tint == .blue)).help(p.help ?? "") } }
         case .fold:
             PanelFold(item: item)
         case .group:

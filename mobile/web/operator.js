@@ -4,7 +4,7 @@
 // Risky steps wait for a tap; a voice in the room can never allow one.
 
 (() => {
-let target = "auto", mode = "drive", turn = 0, waiting = null, shown = false, timer = null, looking = null, picture = "", asleep = false;
+let target = "auto", mode = "drive", turn = 0, waiting = null, shown = false, timer = null, looking = null, picture = "", asleep = false, viewTimer = null, viewing = null; const bringing = new Set();
 let sound = null, talking = false, aloud = true, working = false, next = null;
 try { aloud = localStorage.getItem("aloud") !== "no"; } catch { /* private browsing */ }
 try { mode = localStorage.getItem("mode") ?? mode; } catch { /* private browsing */ }
@@ -50,8 +50,8 @@ async function look(box) {
   const mine = looking = new AbortController();
   const canvas = $("screen"), draw = canvas.getContext("2d");
   try {
-    const shot = await ask("/api/operator/screen?target=" + (target === "pc" ? "pc" : "mac"), undefined, undefined, { signal: mine.signal, timeout: 10000 });
-    if (!shown || looking !== mine) return;
+    const shot = await ask("/api/operator/screen?target=" + (target === "auto" ? "mac" : target), undefined, undefined, { signal: mine.signal, timeout: 10000 });
+    if (!shown || looking !== mine) return; if (shot.error) { asleep = Boolean(shot.asleep); throw Error(shot.error); }
     if (shot.jpeg !== picture || box) {
       picture = shot.jpeg;
       const image = new Image(), tiny = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -126,7 +126,14 @@ async function talk() {
   } catch { silent(); log("jarvis", "Allow the microphone first."); }
 }
 
-for (const [name, set] of [["targets", (v) => { target = v; picture = ""; look(); }], ["modes", (v) => { mode = v; try { localStorage.setItem("mode", v); } catch { /* private browsing */ } }]]) {
+async function loadView() {
+  clearTimeout(viewTimer); if (!shown || target !== "jarvis") return; viewing?.abort(); const mine = viewing = new AbortController();
+  try { const data = await ask("/api/operator/view", undefined, undefined, { signal: mine.signal, timeout: 10000 }); if (!shown || viewing !== mine || target !== "jarvis") return; show("view", ...(data.sections ?? []).map((s) => element("section", "", element("h2", "", s.title), element("div", "card rows", ...(s.rows?.length ? s.rows.map((r) => { const b = r.button && r.window && element("button", "mini", r.button); if (b) { b.type = "button"; b.disabled = bringing.has(r.window); b.onclick = async () => { if (bringing.has(r.window)) return; bringing.add(r.window); b.disabled = true; try { await ask("/api/operator/bring", { window: r.window, back: Boolean(r.back) }); } catch (e) { b.textContent = e.message; } finally { setTimeout(() => { bringing.delete(r.window); loadView(); }, 500); } }; } return element("div", "row", element("span", "grow", r.text), r.value && element("span", "tail", r.value), b); }) : [element("p", "note", "Nothing right now")]))))); } catch (e) { if (shown && viewing === mine && target === "jarvis") show("view", element("p", "note", e.message)); }
+  if (shown && viewing === mine && target === "jarvis") viewTimer = setTimeout(loadView, 2000);
+}
+function setTarget(v) { target = v; picture = ""; asleep = false; choice("targets", v); const j = v === "jarvis"; $("view").hidden = !j; $("log").hidden = $("modes").hidden = $("order").hidden = $("live").hidden = j; $("approval").hidden = j || !waiting; if (j) { silent(); loadView(); } else { clearTimeout(viewTimer); viewing?.abort(); viewing = null; }; look(); }
+
+for (const [name, set] of [["targets", setTarget], ["modes", (v) => { mode = v; try { localStorage.setItem("mode", v); } catch { /* private browsing */ } }]]) {
   for (const b of $(name).children) b.onclick = () => { choice(name, b.dataset.value); set(b.dataset.value); };
 }
 choice("modes", mode);
@@ -152,14 +159,14 @@ $("aloud").onclick = () => {
 };
 
 pages.operator = {
-  async open() {
-    shown = true; look();
+  async open(want) {
+    shown = true; setTarget(want ?? target);
     try {
-      const now = await ask("/api/operator/status"), first = now.pending?.[0];
-      $("talk").hidden = $("aloud").hidden = now.talk === false;
+      const now = await ask("/api/operator/status"), first = now.pending?.[0], jb = [...$("targets").children].find((b) => b.dataset.value === "jarvis");
+      $("talk").hidden = $("aloud").hidden = now.talk === false; if (jb) jb.hidden = !now.jarvis; if (!now.jarvis && target === "jarvis") setTarget("auto");
       if (first && !waiting) approval(first.id, first.steps ?? [first.line]);
     } catch (error) { if (shown) log("jarvis", error.message); }
   },
-  close() { shown = false; clearTimeout(timer); looking?.abort(); looking = null; silent(); sound?.close(); sound = null; },
+  close() { shown = false; clearTimeout(timer); clearTimeout(viewTimer); looking?.abort(); viewing?.abort(); looking = viewing = null; silent(); sound?.close(); sound = null; },
 };
 })();

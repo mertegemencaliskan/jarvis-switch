@@ -106,8 +106,8 @@ function makeDom() {
   const byId = new Map();
   for (const id of ["pages", "menu", "chat", "messages", "composer", "files", "attach", "picker", "question",
     "send", "dial", "stop", "efforts", "context", "new", "switch", "header", "sections", "freshness",
-    "operator", "look", "screen", "log", "approval", "wish", "yes", "no", "targets", "modes", "order",
-    "wanted", "aloud", "talk", "halt", "call", "brain", "mood", "subtitles", "mute", "hangup"]) {
+    "operator", "look", "screen", "log", "view", "approval", "wish", "yes", "no", "targets", "modes", "order",
+    "wanted", "aloud", "talk", "halt", "live", "call", "brain", "mood", "subtitles", "mute", "hangup"]) {
     const el = new Element("div");
     el.id = id;
     byId.set(id, el);
@@ -338,4 +338,19 @@ test("switches wait for status, confirm only off, and schedule stays open when r
   control.on = true;
   await tick();
   assert.equal(button.getAttribute("aria-checked"), "true");
+});
+
+test("pause confirms once, stays busy, resumes without confirm, and screen view hides commands", async () => {
+  let opStatus = { pending: [], talk: false }, posts = [], prompts = [], sample = { header: { icon: "cpu" }, sections: [{ title: "Pause", items: [{ kind: "actions", parts: [{ label: "Light", icon: "pause", action: "light", confirm: "Pause Jarvis (light)?" }] }] }, { title: "", items: [{ kind: "actions", parts: [{ label: "See Jarvis’s screen", icon: "display", action: "screen" }] }] }, { title: "Cores", items: [{ kind: "note", title: "ok" }] }] };
+  const env = loadScripts(["app.js", "switch.js", "operator.js"], { confirm: (t) => prompts.push(t) > 1, fetch: async (url, opt) => url === "/api/status" ? { ok: true, json: async () => sample } : url === "/api/operator/status" ? { ok: true, json: async () => opStatus } : url === "/api/operator/view" ? { ok: true, json: async () => ({ sections: [{ title: "On his screen", rows: [{ text: "Demo", button: "Bring here", window: "Google Chrome - Demo", back: false }] }] }) } : url.startsWith("/api/operator/screen") ? { ok: true, json: async () => ({ error: "Jarvis's screen is asleep." }) } : (posts.push([url, JSON.parse(opt.body)]), { ok: true, json: async () => ({ ok: true, busy: "Pausing (light)…" }) }) });
+  for (const id of ["talk", "look"]) env.byId.get(id).append(env.document.createElement("span")); env.byId.get("screen").getContext = () => ({ drawImage() {}, strokeRect() {} });
+  for (const v of ["auto", "mac", "pc", "jarvis"]) { const b = env.document.createElement("button"); b.dataset.value = v; b.hidden = v === "jarvis"; env.byId.get("targets").append(b); }
+  const open = env.eval("open"), sections = env.byId.get("sections"), wait = () => new Promise((r) => setImmediate(r));
+  open("switch"); await wait(); assert.deepEqual(sections.children.map((s) => s.firstElementChild.textContent), ["Pause", "Cores"]);
+  opStatus = { pending: [], talk: false, jarvis: true }; env.eval("pages.switch.open()"); await wait(); await wait(); assert.equal(sections.children.length, 3); assert.match(sections.children[1].textContent, /See Jarvis/);
+  const lightBtn = sections.querySelector(".act"); await lightBtn.onclick(); assert.equal(posts.length, 0); await lightBtn.onclick(); assert.deepEqual(posts, [["/api/pause", { action: "light" }]]); assert.match(sections.textContent, /Pausing \(light\)/);
+  sample = { header: { icon: "cpu" }, sections: [{ title: "Pause", items: [{ kind: "row", icon: "pause.circle.fill", title: "Paused (light)" }, { kind: "actions", parts: [{ label: "Resume Jarvis", icon: "play.fill", tint: "blue", action: "restore" }] }] }, sample.sections[1]] };
+  env.eval("pages.switch.open()"); await wait(); await sections.querySelector(".act").onclick(); assert.equal(prompts.length, 2); assert.deepEqual(posts[1], ["/api/pause", { action: "restore" }]);
+  await sections.children[1].querySelector(".act").onclick(); await wait(); assert.equal(env.byId.get("view").hidden, false); for (const id of ["log", "modes", "order", "live"]) assert.equal(env.byId.get(id).hidden, true);
+  await env.byId.get("view").querySelector(".mini").onclick(); assert.deepEqual(posts[2], ["/api/operator/bring", { window: "Google Chrome - Demo", back: false }]);
 });

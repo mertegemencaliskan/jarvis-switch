@@ -111,11 +111,12 @@ if args.contains("--help") || args.contains("-h") { print(usage); exit(0) }
 // For mobile/install.sh and scripts/test.sh: the icons and a sample of every state the phone has to draw.
 if args.contains("--panel-icons") { print(panelIcons.joined(separator: "\n")); exit(0) }
 if args.contains("--panel-samples") {
-    let all = demoStates().map { panelJSON(PanelInput(snap: $0, name: "Jarvis", context: contextNow($0, lastLive: [:]))) }
+    let all = demoStates().map { panelJSON(PanelInput(snap: $0, name: "Jarvis", context: contextNow($0, lastLive: [:]), offload: demoConfig.offload, hasScreen: true)) }
     let names: [String: Any] = ["samples": all, "kinds": PanelKind.allCases.map(\.rawValue), "tints": PanelTint.allCases.map(\.rawValue), "icons": panelIcons]
     FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: names))
     exit(0)
 }
+if let action = argValue("--pause") { guard let r = Store.runOffloadNow(action, Resolved.resolve(AppConfig.load())) else { print(jsonString(["ok": false, "error": "Not configured."])); exit(2) }; print(jsonString(["ok": r.ok, "text": r.text])); exit(r.ok ? 0 : 1) }
 if args.contains("--version") { print(appVersion); exit(0) }
 // `jarvis-switch status` (without the dashes) must not open a second menu-bar app.
 if args.count > 1, !args[1].hasPrefix("-") {

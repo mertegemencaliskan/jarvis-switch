@@ -38,59 +38,15 @@ struct PanelView: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(panelSections(store.panelInput(now: ctx.date)), id: \.title) { section in
-                        SectionHeader(title: section.title, trailing: section.trailing)
-                        Card { PanelItemList(items: section.items) }
+                        if section.title.isEmpty { PanelItemList(items: section.items) }
+                        else { SectionHeader(title: section.title, trailing: section.trailing); Card { PanelItemList(items: section.items) } }
                     }
                 }
-            }
-            if store.resolved.offloadConfigured {
-                SectionHeader(title: "Pause")
-                pauseCard
             }
             footer
         }
         .padding(14)
         .frame(width: 340)
-    }
-
-    // MARK: pause
-
-    private var pauseCard: some View {
-        let s = store.snap, r = store.resolved
-        return Card {
-            if let busy = store.offloadBusy {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(busy).font(.system(size: 13))
-                }
-            } else if s.offload.active {
-                InfoRow(icon: "pause.circle.fill", title: "Paused" + (s.offload.mode.map { " (\($0))" } ?? ""), tint: .indigo,
-                        trailing: s.offload.purpose)
-                if r.offload?.restore != nil {
-                    Button { store.restore() } label: {
-                        Label("Resume \(r.name)", systemImage: "play.fill")
-                    }
-                    .buttonStyle(PanelButtonStyle(prominent: true))
-                }
-            } else {
-                HStack(spacing: 8) {
-                    if r.offload?.light != nil {
-                        Button { store.offloadLight() } label: { Label("Light", systemImage: "pause") }
-                            .help(r.offload?.lightLabel ?? "Release the model's memory; resumes in seconds")
-                    }
-                    if r.offload?.deep != nil {
-                        Button { store.offloadDeep() } label: { Label("Deep", systemImage: "moon.zzz") }
-                            .help(r.offload?.deepLabel ?? "Stop the model server; frees the most memory")
-                    }
-                }
-                .buttonStyle(PanelButtonStyle())
-                Text("Pause \(r.name) and free its memory for another task. Resume with one click.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if let res = store.result, Date().timeIntervalSince(res.at) < 600 {
-                Text(res.text).font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-        }
     }
 
     // MARK: footer
@@ -109,10 +65,6 @@ struct PanelView: View {
                     .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.accentColor.opacity(0.12)))
                 }
                 .buttonStyle(.plain)
-            }
-            if store.resolved.screen != nil {
-                Button { store.openScreen() } label: { Label("See \(store.resolved.name)’s screen", systemImage: "display") }
-                    .buttonStyle(PanelButtonStyle())
             }
             HStack(spacing: 8) {
                 Button { store.openSettings() } label: { Label("Settings", systemImage: "gearshape") }

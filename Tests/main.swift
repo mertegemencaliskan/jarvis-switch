@@ -336,6 +336,14 @@ do {
         check(after.first?.control?.on == true && after.last?.title == "Try later", "failure re-reads status and shows one line")
     }
     check(monitor.sample(nil) == nil, "removing configuration clears switches")
+    let fakeOffload = OffloadConfig(light: ["/bin/echo", #"{"offloaded":true}"#], deep: ["/bin/echo", #"{"offloaded":true}"#], restore: ["/bin/echo", #"{"restored":true,"restore_seconds":4,"identical_to_before":true}"#]), marker = tempDir() + "/paused.json", rOff = Resolved.resolve(AppConfig(offload: fakeOffload))
+    check(panelSections(PanelInput(snap: snap, name: "Jarvis", now: now, switches: PanelSection(title: "Cores", items: []), offload: fakeOffload, hasScreen: true)).map(\.title).suffix(4) == ["Schedule", "Pause", "", "Cores"], "order: Pause, Screen button, then Switches last")
+    check(!sections.contains { ["Pause", "", "Cores"].contains($0.title) }, "unconfigured Pause, Screen and Switches stay hidden")
+    let pRes = Store.runOffloadNow("light", rOff, marker: marker); var pSnap = snap; pSnap.offload = readOffloadState(marker)
+    let pItems = panelSections(PanelInput(snap: pSnap, name: "Jarvis", now: now, offload: fakeOffload)).first { $0.title == "Pause" }?.items ?? []
+    check(pRes?.ok == true && pSnap.offload.active && pSnap.offload.mode == "light" && pItems.first?.title == "Paused (light)" && pItems.last?.parts?.first?.label == "Resume Jarvis", "pause writes own marker and shows Paused (light) + Resume")
+    let rRes = Store.runOffloadNow("restore", rOff, marker: marker)
+    check(rRes?.ok == true && rRes?.text == "Back in 4 s, identical to before." && !FileManager.default.fileExists(atPath: marker) && Store.runOffloadNow("bad", rOff, marker: marker) == nil, "restore clears marker and rejects unknown action")
 }
 
 print(failures == 0 ? "\nAll core tests passed." : "\n\(failures) failure(s).")
