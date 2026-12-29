@@ -267,6 +267,33 @@ class OperatorTests(unittest.TestCase):
             assistant.Operator({"url": "http://example.com"})
 
 
+class TodoTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); self.dir = pathlib.Path(folder.name)
+        self.file, self.seen, live = self.dir / "to-do.md", self.dir / "seen.md", self.dir / "live.json"
+        self.text = "# List\n\nIntro\n\n## Games (private)\n- [x] Button `done` · **me**\n- [ ] Next **big** one · **me, you** <!-- job:next -->\n\n## Home\n- [x] Lamp\n"
+        self.file.write_text(self.text); live.write_text('{"next": "Working now"}'); config = self.dir / "app.json"
+        config.write_text(json.dumps({"todo": {"file": str(self.file), "seen": str(self.seen), "live": str(live)}}))
+        patch = unittest.mock.patch.object(server, "APP_CONFIG", config); patch.start(); self.addCleanup(patch.stop)
+
+    def test_seen_moves_a_finished_point_and_undo_brings_it_back(self):
+        games, home = server.todo("GET", "/api/todo", b"")["areas"]
+        self.assertEqual((games["title"], home["items"][0]["text"], home["items"][0]["who"]), ("Games", "Lamp", ""))
+        button, following = games["items"]
+        self.assertEqual((button["text"], button["who"], button["done"]), ("Button done", "me", True))
+        self.assertEqual((following["text"], following["who"], following["done"], following["live"]), ("Next **big** one", "me, you", False, "Working now"))
+        send = lambda what, key: server.todo("POST", "/api/todo/" + what, json.dumps({"id": key}).encode())
+        send("seen", button["id"])
+        self.assertEqual(self.file.read_text(), self.text.replace("- [x] Button `done` · **me**\n", "")); self.assertIn("## Games (private)\n- [x] Button `done` · **me**", self.seen.read_text())
+        for wrong in (button["id"], following["id"], "nothing"):   # gone, not finished, unknown
+            with self.assertRaises(server.Refused): send("seen", wrong)
+        send("back", button["id"]); self.assertEqual(self.file.read_text(), self.text); self.assertNotIn("Button", self.seen.read_text())
+        with self.assertRaises(ValueError): send("delete", button["id"])
+
+    def test_without_a_list_nothing_is_shown(self):
+        server.APP_CONFIG.write_text("{}"); self.assertEqual(server.todo("GET", "/api/todo", b""), {"areas": []})
+
+
 class AccessTests(unittest.TestCase):
     def serve(self, login=LOGIN):
         self.asked = []
@@ -295,7 +322,7 @@ class AccessTests(unittest.TestCase):
                  ("Origin", "https://evil.example"), ("Origin", None), ("X-Jarvis-App", None), ("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Site", "cross-site")]
         for name, value in wrong:
             headers = {k: v for k, v in {**GOOD, name: value}.items() if v is not None}
-            for path in ("/api/chat/send", "/api/operator/command", "/api/switch", "/api/pause"):
+            for path in ("/api/chat/send", "/api/operator/command", "/api/switch", "/api/pause", "/api/todo/seen"):
                 self.assertEqual(self.ask(port, headers, path=path), 403, (name, value))
         self.assertEqual(len(self.asked), 1)
 

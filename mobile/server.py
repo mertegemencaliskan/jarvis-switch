@@ -7,10 +7,12 @@ import argparse
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 import hmac
 import ipaddress
 import json
 import mimetypes
+import os
 import pathlib
 import re
 import socket
@@ -99,7 +101,7 @@ ASSETS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/icon.png": ("icons/app.png", "image/png"),
 }
-ACTING = ("/api/chat", "/api/operator/", "/api/switch", "/api/pause")
+ACTING = ("/api/chat", "/api/operator/", "/api/switch", "/api/pause", "/api/todo")
 SWITCH_CONFIG = pathlib.Path.home() / ".config/jarvis-switch/config.json"
 switch_lock, pause_lock, pause_state = threading.Lock(), threading.Lock(), {"busy": None, "result": None}
 def start_pause(body, monitor):
@@ -152,6 +154,46 @@ def change_switch(body, monitor):
         return {"ok": True}
     finally:
         switch_lock.release()
+
+todo_lock, APP_CONFIG = threading.Lock(), pathlib.Path(__file__).resolve().parent / "app.json"
+def todo(method, path, body):
+    """The to-do list in Horizon: a Markdown file ("## Area", "- [ ] text · **who**"), read fresh every time. A finished point that was
+    seen moves to a second file and can come back. A line may carry <!-- job:name -->; "live" is a JSON file {"name": "Working now"}."""
+    config = json.loads(APP_CONFIG.read_text()).get("todo") if APP_CONFIG.exists() else None
+    if not config: return {"areas": []}
+    file, seen = (pathlib.Path(config[k]).expanduser().resolve() for k in ("file", "seen"))
+    key = lambda line: hashlib.sha256(line.encode()).hexdigest()[:12]
+    if method == "POST":
+        request = json.loads(body); wanted = request["id"]
+        if path not in ("/api/todo/seen", "/api/todo/back") or not isinstance(wanted, str): raise ValueError
+        with todo_lock:
+            lines, gone, area = file.read_text().split("\n"), seen.read_text().split("\n") if seen.exists() else ["# Seen and finished", ""], ""
+            source = lines if path.endswith("seen") else gone
+            for at, line in enumerate(source):
+                if line.startswith("## "): area = line
+                if line.startswith("- [x] ") and key(line) == wanted: break
+            else: raise Refused("This point has changed. Look again.")
+            target = gone if source is lines else lines
+            if area not in target: target += [area]
+            target.insert(target.index(area) + 1, source.pop(at))
+            for place, text in ((seen, gone), (file, lines)) if source is lines else ((file, lines), (seen, gone)):   # written to its new place first: never lost
+                fresh = place.with_name(place.name + ".new"); fresh.write_text("\n".join(text)); os.chmod(fresh, 0o600); os.replace(fresh, place)
+        return {"ok": True}
+    if path != "/api/todo": return None
+    live, areas = {}, []
+    try:
+        place = pathlib.Path(config["live"]).expanduser()
+        if time.time() - place.stat().st_mtime < 2400: live = json.loads(place.read_text())
+    except (KeyError, OSError, ValueError): pass
+    for line in file.read_text().split("\n"):
+        if line.startswith("## "): areas.append({"title": line[3:].split(" (")[0], "items": []})
+        found = re.match(r"- \[([ x])\] (.*)", line)
+        if not found or not areas: continue
+        job, text = re.search(r"<!-- job:(\w+) -->", line), re.sub(r"\s*<!--.*?-->", "", found[2]).replace("`", "")
+        text, _, who = text.rpartition(" · **") if text.endswith("**") else (text, "", "")
+        areas[-1]["items"].append({"id": key(line), "text": text, "who": who.rstrip("*").replace("_", " "), "done": found[1] == "x", "live": live.get(job[1], "") if job and found[1] == " " else ""})
+    return {"areas": [a for a in areas if a["items"]]}
+
 
 COOKIE = "jarvis_view"
 
@@ -274,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
             if parts.path in ("/api/switch", "/api/pause"):
                 if method != "POST": self.send_body(HTTPStatus.METHOD_NOT_ALLOWED); return
                 value = (change_switch if parts.path == "/api/switch" else start_pause)(body, self.server.monitor)
+            elif parts.path.startswith("/api/todo"):
+                value = todo(method, parts.path, body)
             else:
                 value = self.server.assistant.handle(method, parts.path, dict(parse_qsl(parts.query)), body,
                                                      self.headers.get("Content-Type", "application/json"))

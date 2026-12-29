@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Your to-do list on the phone: a drop-down in Horizon, read live from a Markdown file on your Mac. Finished points wait on top until you tap Seen; Undo brings one back.
+
 ## 0.9.1
 
 - The phone chat opens again by itself when it was archived, and your question goes through.

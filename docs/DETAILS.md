@@ -232,6 +232,8 @@ Chat, calls, Switch and Operator on your phone: [Jarvis App](https://github.com/
 
 **Drives** (Mac and phone) shows what each connected drive has written today and in total. It reads the `drives.json` that WriteBrake keeps; a log older than 20 minutes disappears. For drives without a lifetime counter the date marks the start of tracking.
 
+**To-do list** (phone, inside Horizon): name a Markdown file as `todo.file` in `app.json` and a second one as `todo.seen`. Areas are `## Name`, points `- [ ] text · **who**`. A point with `[x]` waits under "Done, have a look" until you tap Seen; then it moves to the second file, and Undo brings it back. Optional: `todo.live`, a JSON file such as `{"photos": "Working now"}`, for lines that end in `<!-- job:photos -->`.
+
 **Horizon** (Mac and phone) shows long tasks with a progress bar, the current step, open points and a finish time. Your assistant writes `state/horizon.json` in the same root folder; the card and comparisons disappear after 40 minutes without an update.
 
 ```json

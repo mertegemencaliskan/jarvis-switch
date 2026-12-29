@@ -9,6 +9,7 @@
       {"name": "High", "thinking": "high"}
     ]
   },
+  "todo": {"file": "~/Documents/to-do.md", "seen": "~/Documents/to-do-seen.md"},
   "brain": ["~/Documents/My Obsidian Vault"],
   "operator": {"url": "http://127.0.0.1:18780", "kind": "command", "token_file": "~/.config/jarvis-operator/token"}
 }
