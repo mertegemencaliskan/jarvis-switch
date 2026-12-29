@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- The phone chat opens again by itself when it was archived, and your question goes through.
+
 ## 0.9.0
 
 - Mac and phone show the same sections in the same order. Pause, the screen button and optional switches come last.

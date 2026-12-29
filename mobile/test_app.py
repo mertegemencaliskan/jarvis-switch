@@ -49,7 +49,8 @@ class ChatTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder, self.calls, self.started = pathlib.Path(folder.name), [], []
-        self.answers = {"chat.history": {"messages": []}, "sessions.list": {"sessions": []}, "chat.abort": {"ok": True}, "chat.send": {"status": "started"}}
+        self.answers = {"chat.history": {"messages": []}, "sessions.list": {"sessions": []}, "chat.abort": {"ok": True}, "chat.send": {"status": "started"},
+                        "sessions.describe": {"session": None}, "sessions.patch": {"ok": True}}
         self.worker = Worker()
         self.chat = self.make()
 
@@ -207,6 +208,19 @@ class ChatTests(unittest.TestCase):
         for thread in threading.enumerate():
             if thread is not threading.current_thread() and thread.daemon:
                 thread.join(2)
+        self.assertIn("could not finish", self.chat.view()["problem"])
+        self.assertEqual(list(self.folder.glob("question-*")), [])
+
+    def test_an_archived_chat_is_reopened_and_asked_again_once(self):
+        self.answers["sessions.describe"] = {"session": {"archived": True, "sessionId": "s1"}}
+        self.worker.code = 1
+        self.worker.done.set()
+        self.chat.send("Hello", "Fast")
+        for thread in threading.enumerate():
+            if thread is not threading.current_thread() and thread.daemon:
+                thread.join(2)
+        self.assertEqual([(p["archived"], p["expectedSessionId"]) for name, p in self.calls if name == "sessions.patch"], [(False, "s1")])
+        self.assertEqual([question for _, question in self.started], [self.started[0][1]] * 2)
         self.assertIn("could not finish", self.chat.view()["problem"])
         self.assertEqual(list(self.folder.glob("question-*")), [])
 

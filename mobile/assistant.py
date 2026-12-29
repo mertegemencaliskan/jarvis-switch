@@ -192,6 +192,9 @@ def turns(history):
     return shown
 
 
+QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 class Chat:
     """One conversation at a time in its own OpenClaw session, away from Telegram and all other chats."""
 
@@ -288,8 +291,8 @@ class Chat:
         if chosen.get("model"):
             command += ["--model", chosen["model"]]
         self.sent = {"who": "you", **asked(text), "at": int(time.time() * 1000)} if shown else None
-        self.worker = self.start(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-        threading.Thread(target=self.finish, args=(self.worker, name), daemon=True).start()
+        self.worker = self.start(command, **QUIET)
+        threading.Thread(target=self.finish, args=(self.worker, name, command), daemon=True).start()
 
     def switch(self, worker):
         """OpenClaw keeps the effort of a turn that has begun. So: let the running step end, stop, carry on with the new effort."""
@@ -317,8 +320,24 @@ class Chat:
             elif worker.poll():   # he finished by himself before the switch: nothing to carry on
                 self.launch(CARRY % change["to"]["name"], change["to"], shown=False)
 
-    def finish(self, worker, name):
+    def reopen(self):
+        """OpenClaw refuses every question to an archived chat. True when this one was archived and is open again."""
+        try:
+            row = self.call("sessions.describe", key=self.key).get("session") or {}
+            if not row.get("archived"):
+                return False
+            self.call("sessions.patch", key=self.key, archived=False, expectedSessionId=row.get("sessionId"))
+            return True
+        except (Refused, OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    def finish(self, worker, name, command):
         code = worker.wait()
+        if code and not self.problem and self.reopen():
+            with self.lock:
+                if worker is self.worker and not self.problem and self.change is None:
+                    self.worker = worker = self.start(command, **QUIET)
+            code = worker.wait()
         pathlib.Path(name).unlink(missing_ok=True)
         with self.lock:
             self.cached = None
