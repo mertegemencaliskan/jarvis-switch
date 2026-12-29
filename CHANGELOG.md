@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Your own private web pages on the phone: put a built page in the folder `pages/<name>` beside the phone server and open `/pages/<name>/`. Only your own Tailscale sign-in can see it.
+
 ## 0.10.0
 
 - Your to-do list on the phone: a drop-down in Horizon, read live from a Markdown file on your Mac. Finished points wait on top until you tap Seen; Undo brings one back.

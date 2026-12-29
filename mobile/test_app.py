@@ -394,6 +394,18 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(self.ask(port, headers, method, path), 403)
         self.assertEqual(self.asked, [])
 
+    def test_own_pages_open_for_the_owner_only_and_notes_stay_here(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); home = pathlib.Path(folder.name)
+        (home / "web").mkdir(); (home / "pages/lab").mkdir(parents=True); (home / "pages/lab/index.html").write_text("hello"); (home / "secret").write_text("no")
+        port = self.serve(); self.web.assets = home / "web"
+        guest = {**GOOD, "Tailscale-User-Login": "guest@example.com"}
+        for headers, path, status in ((GOOD, "/pages/lab/", 200), (GOOD, "/pages/lab/none.js", 404), (GOOD, "/pages/../secret", 404), (GOOD, "/pages/%2e%2e/secret", 404), (guest, "/pages/lab/", 403)):
+            self.assertEqual(self.ask(port, headers, "GET", path), status, path)
+        self.assertEqual(self.ask(port, GOOD, path="/api/feedback"), 200)
+        for bad in (guest, {**GOOD, "Origin": "https://evil.example"}):
+            self.assertEqual(self.ask(port, bad, path="/api/feedback"), 403)
+        self.assertEqual(len((home / "pages/notes.jsonl").read_text().splitlines()), 1)
+
     def test_every_page_file_is_served(self):
         port = self.serve()
         for path in server.ASSETS:

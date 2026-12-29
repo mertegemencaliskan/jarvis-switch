@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import parse_qsl, quote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from assistant import Assistant, Refused  # noqa: E402
@@ -271,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def send_body(self, status, body=b"", content_type="text/plain; charset=utf-8", session=False):
+    def send_body(self, status, body=b"", content_type="text/plain; charset=utf-8", session=False, policy=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -280,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; "
+            policy or "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; "
             "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         if session:
@@ -436,9 +436,36 @@ class Handler(BaseHTTPRequestHandler):
         back.join(5)
         other.close()
 
+    def own_page(self, path):
+        """Your own private web pages in the folder `pages` beside this file: /pages/<name>/. Only through Tailscale."""
+        root = (self.server.assets.parent / "pages").resolve()
+        file = (root / unquote(path[len("/pages/"):]) / ("index.html" if path.endswith("/") else "")).resolve()
+        if not self.server.tailnet_login or not file.is_relative_to(root) or not file.is_file():
+            self.send_body(HTTPStatus.NOT_FOUND)
+            return
+        self.send_body(HTTPStatus.OK, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream",
+                       policy="default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+
+    def page_note(self, body):
+        """A note from one of your pages: kept on this Mac, one line each. It can start nothing."""
+        host = self.headers.get("Host", "").strip().lower()
+        try:
+            note = json.loads(body)
+        except ValueError:
+            note = None
+        if not self.server.tailnet_login or self.headers.get("Origin", "").lower() != f"https://{host}" or not isinstance(note, dict):
+            self.send_body(HTTPStatus.FORBIDDEN)
+            return
+        with open(self.server.assets.parent / "pages" / "notes.jsonl", "a", encoding="utf-8") as notes:
+            notes.write(json.dumps({**note, "at": int(time.time())}, ensure_ascii=False) + "\n")
+        self.answer(HTTPStatus.OK, {"ok": True})
+
     def do_POST(self):
         self.close_connection = True
         size = self.headers.get("Content-Length", "")
+        if self.path == "/api/feedback" and self.known() and size.isdigit() and int(size) <= 100_000:
+            self.page_note(self.rfile.read(int(size)))
+            return
         if not self.known() or not self.same_page():
             self.send_body(HTTPStatus.FORBIDDEN)
         elif not self.path.startswith(ACTING):
@@ -470,6 +497,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/status":
             self.send_status()
+            return
+        if path.startswith("/pages/"):
+            self.own_page(path)
             return
         asset = ASSETS.get(path)
         if re.fullmatch(r"/icons/[a-z0-9_]+\.png", path):
